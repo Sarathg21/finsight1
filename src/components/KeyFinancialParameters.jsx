@@ -137,6 +137,7 @@ export default function KeyFinancialParameters({
     parentPrevKpis = null,
     parentPlStatement = null,
     filterOptionsReady = true,
+    parentKpiReady = false,
 }) {
     // 1. PTD vs YTD toggle (default YTD as in reference design)
     const [periodType, setPeriodType] = useState('YTD');
@@ -172,8 +173,26 @@ export default function KeyFinancialParameters({
         }
         return ['All'];
     });
-    const [selectedYear, setSelectedYear] = useState('2026');
-    const [selectedMonth, setSelectedMonth] = useState('Sep 2026');
+    const [selectedYear, setSelectedYear] = useState(() => {
+        const asOf = initialFilters.as_of_date || initialFilters.as_on_date;
+        if (asOf) {
+            const parts = String(asOf).split('-');
+            return parts[0] || '2026';
+        }
+        return '2026';
+    });
+    const [selectedMonth, setSelectedMonth] = useState(() => {
+        const asOf = initialFilters.as_of_date || initialFilters.as_on_date;
+        if (asOf) {
+            const parts = String(asOf).split('-');
+            const yr = parts[0] || '2026';
+            const mNum = parseInt(parts[1] || '11', 10);
+            const mObj = MONTHS_LIST[mNum - 1] || { code: 'Nov' };
+            return `${mObj.code} ${yr}`;
+        }
+        return 'Nov 2026';
+    });
+    const prevAsOfRef = useRef(initialFilters.as_of_date || initialFilters.as_on_date);
 
     // Cascaded options state for hierarchy dropdowns
     const [cascadedEntities, setCascadedEntities] = useState(() => filterOptions.legal_entities || []);
@@ -195,6 +214,16 @@ export default function KeyFinancialParameters({
 
     // Sync with initialFilters if parent executive dashboard filters change
     useEffect(() => {
+        const asOf = initialFilters.as_of_date || initialFilters.as_on_date;
+        if (asOf && asOf !== prevAsOfRef.current) {
+            prevAsOfRef.current = asOf;
+            const parts = String(asOf).split('-');
+            const yr = parts[0] || '2026';
+            const mNum = parseInt(parts[1] || '11', 10);
+            const mObj = MONTHS_LIST[mNum - 1] || { code: 'Nov' };
+            setSelectedMonth(`${mObj.code} ${yr}`);
+            setSelectedYear(yr);
+        }
         if (initialFilters.legal_group_id !== undefined) {
             setSelectedLegalGroup(initialFilters.legal_group_id && initialFilters.legal_group_id.length ? (Array.isArray(initialFilters.legal_group_id) ? initialFilters.legal_group_id : [initialFilters.legal_group_id]) : ['All']);
         }
@@ -207,7 +236,7 @@ export default function KeyFinancialParameters({
         if (initialFilters.subdivision_id !== undefined) {
             setSelectedSubdivision(initialFilters.subdivision_id && initialFilters.subdivision_id.length ? (Array.isArray(initialFilters.subdivision_id) ? initialFilters.subdivision_id : [initialFilters.subdivision_id]) : ['All']);
         }
-    }, [initialFilters.legal_group_id, initialFilters.legal_entity_id, initialFilters.parent_division_id, initialFilters.subdivision_id]);
+    }, [initialFilters.as_of_date, initialFilters.as_on_date, initialFilters.legal_group_id, initialFilters.legal_entity_id, initialFilters.parent_division_id, initialFilters.subdivision_id]);
 
     // Backend cascading via /api/opex/filter-options to accurately scope children
     useEffect(() => {
@@ -361,7 +390,11 @@ export default function KeyFinancialParameters({
 
     // Fetch data for all parameters when filters or period type change
     useEffect(() => {
-        if (filterOptionsReady === false) return;
+        // Wait for parent Nov KPI to arrive before firing FP KPI and Oct P&L requests
+        if (filterOptionsReady === false || !parentKpiReady) {
+            setLoading(true);
+            return;
+        }
         let active = true;
         setLoading(true);
 
@@ -479,7 +512,7 @@ export default function KeyFinancialParameters({
         }
 
         return () => { active = false; };
-    }, [dateMeta, periodType, selectedLegalGroup, selectedLegalEntity, selectedParentDivision, selectedSubdivision, currency, filterOptionsReady, parentPlStatement, parentTwcTrend]);
+    }, [dateMeta, periodType, selectedLegalGroup, selectedLegalEntity, selectedParentDivision, selectedSubdivision, currency, filterOptionsReady, parentPlStatement, parentTwcTrend, parentKpiReady]);
 
     // Helper to find TWC trend row by period code (e.g. "2026-09" or "2026-08")
     const getTwcRowByMonth = (yearVal, monthCode) => {

@@ -614,6 +614,7 @@ export default function ExecutiveDashboard() {
     const navigate = useNavigate();
     const { ref: twcChartRef, inView: twcInView } = useInView({ threshold: 0.2, triggerOnce: true });
     const { ref: revRegionChartRef, inView: revRegionInView } = useInView({ threshold: 0.2, triggerOnce: true });
+    const { ref: profitRegionChartRef, inView: profitRegionInView } = useInView({ threshold: 0.2, triggerOnce: true });
     const { ref: profitTrendCardRef, inView: profitTrendInView } = useInView({ threshold: 0.1, triggerOnce: true });
     const [hoveredTwcIndex, setHoveredTwcIndex] = useState(null);
     const [hoveredRevIndex, setHoveredRevIndex] = useState(null);
@@ -727,6 +728,7 @@ export default function ExecutiveDashboard() {
         };
 
         setKpiLoading(true);
+        setParentKpiReady(false); // Re-block KFP on filter change
         setTwcLoading(true);
         setProfitTrendLoading(true);
         setFilters(newFilterState);
@@ -746,6 +748,7 @@ export default function ExecutiveDashboard() {
             subdivision_id: null,
         };
         setKpiLoading(true);
+        setParentKpiReady(false); // Re-block KFP on reset
         setTwcLoading(true);
         setProfitTrendLoading(true);
         setFilters(defaultState);
@@ -761,6 +764,8 @@ export default function ExecutiveDashboard() {
     const [prevKpiData, setPrevKpiData] = useState(null);
     const [kpiTargets, setKpiTargets] = useState({});
     const [kpiLoading, setKpiLoading] = useState(true);
+    // parentKpiReady: flips true when Nov KPI response arrives, unblocking KFP requests
+    const [parentKpiReady, setParentKpiReady] = useState(false);
     const [kpiError, setKpiError] = useState(null);
 
     // ── TWC Trend state ──
@@ -782,6 +787,7 @@ export default function ExecutiveDashboard() {
         if (!filterOptionsReady) return;
         const reqId = ++kpiReqIdRef.current;
         setKpiLoading(true);
+        setParentKpiReady(false); // Block KFP until Nov KPI arrives
         setKpiError(null);
 
         const asOf = appliedFilters.as_of_date || appliedFilters.as_on_date || resolveLatestDateFromFilterOptions(filterOptions) || '2026-11-30';
@@ -801,7 +807,7 @@ export default function ExecutiveDashboard() {
         // 1. Fetch Current KPIs immediately and update state — priority #1 for visible cards
         getExecKpis(appliedFilters)
             .then(curData => {
-                if (reqId < latestCompletedKpiReqIdRef.current) return;
+                if (reqId !== kpiReqIdRef.current) return;
                 latestCompletedKpiReqIdRef.current = reqId;
                 if (curData && (curData.kpis || curData.data || curData.summary || Object.keys(curData).length > 0)) {
                     setKpiData(curData);
@@ -810,19 +816,24 @@ export default function ExecutiveDashboard() {
                 }
             })
             .catch(err => {
-                if (reqId < latestCompletedKpiReqIdRef.current) return;
+                if (reqId !== kpiReqIdRef.current) return;
                 console.error('[Exec KPIs]', err.response?.status, err.response?.data || err.message);
                 setKpiError(err);
                 setKpiData(null);
             })
             .finally(() => {
-                // Instantly unblock cards and stop shimmer as soon as current KPIs arrive
-                if (reqId >= latestCompletedKpiReqIdRef.current) setKpiLoading(false);
+                // Only the latest active request is allowed to clear loading or trigger dependent requests
+                if (reqId !== kpiReqIdRef.current) return;
 
-                // 2. Fetch Previous KPIs for live MoM comparison in background without holding cards in shimmer
+                // Unblock KPI cards immediately when Nov response arrives (success OR error)
+                setKpiLoading(false);
+                // Signal KFP that Nov KPI is ready — defers FP KPI and Oct P&L off the critical path
+                setParentKpiReady(true);
+
+                // 2. Oct KPI for MoM ▲/▼ comparison — background, never blocks cards
                 getExecKpis({ ...appliedFilters, as_of_date: prevAsOf, as_on_date: prevAsOf })
                     .then(prevData => {
-                        if (reqId < latestCompletedPrevReqIdRef.current) return;
+                        if (reqId !== kpiReqIdRef.current) return;
                         latestCompletedPrevReqIdRef.current = reqId;
                         if (prevData && (prevData.kpis || prevData.data || prevData.summary || Object.keys(prevData).length > 0)) {
                             setPrevKpiData(prevData);
@@ -831,65 +842,68 @@ export default function ExecutiveDashboard() {
                         }
                     })
                     .catch(() => {
-                        if (reqId >= latestCompletedPrevReqIdRef.current) setPrevKpiData(null);
+                        if (reqId !== kpiReqIdRef.current) return;
+                        setPrevKpiData(null);
                     });
-            });
 
-        // 3. Fetch P&L Targets asynchronously
-        fetchPLStatement({
-            year: String(yr),
-            period_name: periodName,
-            periodName: periodName,
-            currency: appliedFilters.reporting_currency || 'AED',
-            legalGroupId: appliedFilters.legal_group_id || undefined,
-            legalEntityId: appliedFilters.legal_entity_id || undefined,
-            parentDivisionId: appliedFilters.parent_division_id || undefined,
-            subdivisionId: appliedFilters.subdivision_id || undefined,
-        })
-            .then(plRes => {
-                if (reqId < latestCompletedPlReqIdRef.current) return;
-                latestCompletedPlReqIdRef.current = reqId;
-                if (plRes) {
-                    setPlStatementData(plRes);
-                    let rawList = [];
-                    if (Array.isArray(plRes)) {
-                        rawList = plRes;
-                    } else if (typeof plRes === 'object') {
-                        ['income', 'cost_of_sales', 'expenses', 'bottom', 'data', 'rows', 'items'].forEach(k => {
-                            if (Array.isArray(plRes[k])) rawList = rawList.concat(plRes[k]);
-                        });
-                        if (rawList.length === 0) rawList = Object.values(plRes).filter(Array.isArray).flat();
-                    }
-
-                    if (rawList.length > 0) {
-                        const targetsMap = {};
-                        rawList.forEach(r => {
-                            const p = String(r.particulars || r.label || r.name || '').toLowerCase().trim();
-                            const cur = Number(r.current_ptd ?? r.current ?? 0);
-                            const tgt = Number(r.target_ptd ?? r.target ?? 0);
-                            const varPct = r.variance_pct_current_vs_target != null && !isNaN(Number(r.variance_pct_current_vs_target))
-                                ? Number(r.variance_pct_current_vs_target)
-                                : (tgt > 0 ? ((cur - tgt) / tgt) * 100 : null);
-
-                            if (p === 'total revenue' || p === 'revenue from sale of goods & services' || p === 'sales revenue' || p.includes('total revenue')) {
-                                if (!targetsMap.total_revenue && tgt > 0) targetsMap.total_revenue = { target: tgt, varPct };
-                            } else if (p === 'cost of material' || p.includes('cost of material')) {
-                                if (!targetsMap.cost_of_material && tgt > 0) targetsMap.cost_of_material = { target: tgt, varPct };
-                            } else if (p === 'gross profit' || p === 'gross margin') {
-                                if (!targetsMap.gross_profit && tgt > 0) targetsMap.gross_profit = { target: tgt, varPct };
-                            } else if (p === 'ebitda') {
-                                if (!targetsMap.ebitda && tgt > 0) targetsMap.ebitda = { target: tgt, varPct };
-                            } else if (p === 'net profit' || p === 'net profit / (loss)' || p.includes('net profit')) {
-                                if (!targetsMap.net_profit && tgt > 0) targetsMap.net_profit = { target: tgt, varPct };
+                // 3. P&L Statement — deferred after Nov KPI to avoid DB contention.
+                // Runs regardless of Nov KPI success/failure (.finally always executes)
+                // so KPI target bars still update even if KPI request errored.
+                fetchPLStatement({
+                    year: String(yr),
+                    period_name: periodName,
+                    periodName: periodName,
+                    currency: appliedFilters.reporting_currency || 'AED',
+                    legalGroupId: appliedFilters.legal_group_id || undefined,
+                    legalEntityId: appliedFilters.legal_entity_id || undefined,
+                    parentDivisionId: appliedFilters.parent_division_id || undefined,
+                    subdivisionId: appliedFilters.subdivision_id || undefined,
+                })
+                    .then(plRes => {
+                        if (reqId !== kpiReqIdRef.current) return;
+                        latestCompletedPlReqIdRef.current = reqId;
+                        if (plRes) {
+                            setPlStatementData(plRes);
+                            let rawList = [];
+                            if (Array.isArray(plRes)) {
+                                rawList = plRes;
+                            } else if (typeof plRes === 'object') {
+                                ['income', 'cost_of_sales', 'expenses', 'bottom', 'data', 'rows', 'items'].forEach(k => {
+                                    if (Array.isArray(plRes[k])) rawList = rawList.concat(plRes[k]);
+                                });
+                                if (rawList.length === 0) rawList = Object.values(plRes).filter(Array.isArray).flat();
                             }
-                        });
-                        if (Object.keys(targetsMap).length > 0) {
-                            setKpiTargets(targetsMap);
+
+                            if (rawList.length > 0) {
+                                const targetsMap = {};
+                                rawList.forEach(r => {
+                                    const p = String(r.particulars || r.label || r.name || '').toLowerCase().trim();
+                                    const cur = Number(r.current_ptd ?? r.current ?? 0);
+                                    const tgt = Number(r.target_ptd ?? r.target ?? 0);
+                                    const varPct = r.variance_pct_current_vs_target != null && !isNaN(Number(r.variance_pct_current_vs_target))
+                                        ? Number(r.variance_pct_current_vs_target)
+                                        : (tgt > 0 ? ((cur - tgt) / tgt) * 100 : null);
+
+                                    if (p === 'total revenue' || p === 'revenue from sale of goods & services' || p === 'sales revenue' || p.includes('total revenue')) {
+                                        if (!targetsMap.total_revenue && tgt > 0) targetsMap.total_revenue = { target: tgt, varPct };
+                                    } else if (p === 'cost of material' || p.includes('cost of material')) {
+                                        if (!targetsMap.cost_of_material && tgt > 0) targetsMap.cost_of_material = { target: tgt, varPct };
+                                    } else if (p === 'gross profit' || p === 'gross margin') {
+                                        if (!targetsMap.gross_profit && tgt > 0) targetsMap.gross_profit = { target: tgt, varPct };
+                                    } else if (p === 'ebitda') {
+                                        if (!targetsMap.ebitda && tgt > 0) targetsMap.ebitda = { target: tgt, varPct };
+                                    } else if (p === 'net profit' || p === 'net profit / (loss)' || p.includes('net profit')) {
+                                        if (!targetsMap.net_profit && tgt > 0) targetsMap.net_profit = { target: tgt, varPct };
+                                    }
+                                });
+                                if (Object.keys(targetsMap).length > 0) {
+                                    setKpiTargets(targetsMap);
+                                }
+                            }
                         }
-                    }
-                }
-            })
-            .catch(() => {});
+                    })
+                    .catch(() => {});
+            });
     }, [appliedFilters, filterOptionsReady]);
 
     // ── Fetch TWC Trend on filter apply ──
@@ -1034,7 +1048,7 @@ export default function ExecutiveDashboard() {
 
     // ── Fetch Profitability by Region ──
     useEffect(() => {
-        if (!filterOptionsReady || !revRegionInView) return;
+        if (!filterOptionsReady || !profitRegionInView) return;
         if (!getExecProfitabilityByRegion) return;
         let cancelled = false;
         getExecProfitabilityByRegion(appliedFilters)
@@ -1059,7 +1073,7 @@ export default function ExecutiveDashboard() {
                 if (!cancelled) console.error('[Profitability by Region API]', err.response?.status, err.response?.data || err.message);
             });
         return () => { cancelled = true; };
-    }, [appliedFilters]);
+    }, [appliedFilters, filterOptionsReady, profitRegionInView]);
 
     // ── KPI card config — values come from API with robust key aliasing ──
     const KPI_CONFIG = [
@@ -2139,7 +2153,7 @@ export default function ExecutiveDashboard() {
                 </div>
 
                 {/* Profitability by Region (with P&L Comparison interactive features) */}
-                <div className="card" style={{ flex: 1.2, padding: 18, display: 'flex', flexDirection: 'column', position: 'relative' }}>
+                <div ref={profitRegionChartRef} className="card" style={{ flex: 1.2, padding: 18, display: 'flex', flexDirection: 'column', position: 'relative' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
                         <div style={{ paddingRight: 32 }}>
                             <div style={{ fontSize: '0.9rem', fontWeight: 800, color: 'var(--clr-text)', display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -2175,6 +2189,7 @@ export default function ExecutiveDashboard() {
                 parentPrevKpis={prevKpiData}
                 parentPlStatement={plStatementData}
                 filterOptionsReady={filterOptionsReady}
+                parentKpiReady={parentKpiReady}
             />
 
             {/* View All Modal */}
