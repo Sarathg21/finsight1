@@ -1547,7 +1547,22 @@ function PLRow({
      * - Percentage rows use the backend percentage values directly.
      * - No percentage is recalculated in the frontend.
      */
-    const currentPTD = row?.current_ptd;
+    const getVal = (...candidates) => {
+        for (const c of candidates) {
+            if (c !== null && c !== undefined && c !== '') return c;
+        }
+        return null;
+    };
+
+    const currentPTD = getVal(
+        row?.current_ptd,
+        row?.current_period,
+        row?.current,
+        row?.current_ptd_aed,
+        row?.current_period_aed,
+        row?.actual_ptd,
+        row?.ptd_actual
+    );
     const compareCandidates = [
         row?.compare_ptd,
         row?.compare_period,
@@ -1562,9 +1577,30 @@ function PLRow({
     const comparePTD = comparePopulated !== undefined
         ? comparePopulated
         : (compareCandidates[0] ?? null);
-    const targetPTD = row?.target_ptd;
-    const currentYTD = row?.current_ytd;
-    const targetYTD = row?.target_ytd;
+    const targetPTD = getVal(
+        row?.target_ptd,
+        row?.target_period,
+        row?.target,
+        row?.target_ptd_aed,
+        row?.target_period_aed,
+        row?.budget_ptd,
+        row?.budget
+    );
+    const currentYTD = getVal(
+        row?.current_ytd,
+        row?.ytd_current,
+        row?.ytd,
+        row?.current_ytd_aed,
+        row?.actual_ytd,
+        row?.ytd_actual
+    );
+    const targetYTD = getVal(
+        row?.target_ytd,
+        row?.ytd_target,
+        row?.target_ytd_aed,
+        row?.ytd_budget,
+        row?.budget_ytd
+    );
 
     const varianceCurrentVsCompare = (() => {
         const values = [
@@ -1572,6 +1608,7 @@ function PLRow({
             row?.variance_pct,
             row?.variance_current_vs_compare_pct,
             row?.variance_pct_compare,
+            row?.variance_compare_pct,
         ].filter(value => value !== null && value !== undefined && value !== '');
         const populated = values.find(value => {
             const number = Number(value);
@@ -1579,8 +1616,34 @@ function PLRow({
         });
         return populated !== undefined ? populated : (values[0] ?? null);
     })();
-    const varianceCurrentVsTarget = row?.variance_pct_current_vs_target;
-    const varianceYTDVsTarget = row?.variance_pct_ytd_vs_target;
+    const varianceCurrentVsTarget = (() => {
+        const values = [
+            row?.variance_pct_current_vs_target,
+            row?.variance_current_vs_target_pct,
+            row?.variance_pct_target,
+            row?.variance_target_pct,
+            row?.target_variance_pct,
+        ].filter(value => value !== null && value !== undefined && value !== '');
+        const populated = values.find(value => {
+            const number = Number(value);
+            return Number.isFinite(number) && number !== 0;
+        });
+        return populated !== undefined ? populated : (values[0] ?? null);
+    })();
+    const varianceYTDVsTarget = (() => {
+        const values = [
+            row?.variance_pct_ytd_vs_target,
+            row?.variance_ytd_vs_target_pct,
+            row?.ytd_variance_pct,
+            row?.variance_pct_ytd_target,
+            row?.ytd_variance_vs_target_pct,
+        ].filter(value => value !== null && value !== undefined && value !== '');
+        const populated = values.find(value => {
+            const number = Number(value);
+            return Number.isFinite(number) && number !== 0;
+        });
+        return populated !== undefined ? populated : (values[0] ?? null);
+    })();
 
     const toNumber = (value) => {
         if (value === null || value === undefined || value === '') return null;
@@ -2204,8 +2267,9 @@ function PLParentDivisionMoMViewAll({
         setMonthlyLoading(true);
         setMonthlyError('');
 
+        const momBaseFilters = withoutPLPeriodComparisonFilters(baseFilters || {});
         const requestFilters = {
-            ...baseFilters,
+            ...momBaseFilters,
             parentDivisionId: [appliedDivision],
             year: [appliedYear],
             currency,
@@ -2492,7 +2556,7 @@ function StatementViewAll({
                                     <th style={{ ...MTH_L, width: '25%', minWidth: 250 }}>Particulars</th>
                                     <th style={MTH}>Actual PTD<br /><span style={{ fontWeight: 400, opacity: 0.75 }}>{periodName || '—'}</span></th>
                                     <th style={MTH}>Compare PTD<br /><span style={{ fontWeight: 400, opacity: 0.75 }}>{comparePeriodName || '—'}</span></th>
-                                    <th style={MTH}>Target PTD<br /><span style={{ fontWeight: 400, opacity: 0.75 }}>{comparePeriodName || '—'}</span></th>
+                                    <th style={MTH}>Target PTD<br /><span style={{ fontWeight: 400, opacity: 0.75 }}>{periodName || '—'}</span></th>
                                     <th style={MTH}>Var % Actual<br /><span style={{ fontWeight: 400, opacity: 0.75 }}>vs Compare</span></th>
                                     <th style={MTH}>Var % Actual<br /><span style={{ fontWeight: 400, opacity: 0.75 }}>vs Target</span></th>
                                     <th style={MTH}>Actual YTD</th><th style={MTH}>Target YTD</th>
@@ -3187,6 +3251,7 @@ export default function PLAnalytics() {
     useEffect(() => {
         if (
             !initialLoaded ||
+            loading.filters ||
             !appliedFilters.periodName ||
             initialDashboardFetchStarted.current
         ) {
@@ -3200,6 +3265,7 @@ export default function PLAnalytics() {
         fetchAll(appliedFilters);
     }, [
         initialLoaded,
+        loading.filters,
         appliedFilters.periodName,
         appliedFilters.comparePeriodName,
         fetchAll,
@@ -4061,7 +4127,7 @@ export default function PLAnalytics() {
                                                         opacity: 0.75,
                                                     }}
                                                 >
-                                                    {appliedFilters.comparePeriodName || 'Compare Month'}
+                                                    {appliedFilters.periodName || '—'}
                                                 </span>
                                             </th>
 
