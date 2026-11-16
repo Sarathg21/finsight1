@@ -128,6 +128,14 @@ const __plMonthlyIds = (value) => {
         .sort();
 };
 
+const withoutPLPeriodComparisonFilters = (args = {}) => {
+    const excluded = new Set(['periodName', 'comparePeriodName', 'period_name', 'compare_period_name']);
+    return Object.keys(args || {}).reduce((result, key) => {
+        if (!excluded.has(key)) result[key] = args[key];
+        return result;
+    }, {});
+};
+
 const requestPLParentDivisionMonthly = (args = {}) => {
     const source = args || {};
     const monthlyFilters = {
