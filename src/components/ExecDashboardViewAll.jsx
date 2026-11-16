@@ -174,8 +174,16 @@ function ScrollTable({ children, minWidth = 1100, style = {}, padding = '0 16px 
         .exec-modal-scroll::-webkit-scrollbar-track { background: #f1f5f9; }
         .exec-modal-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
         .exec-modal-scroll::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        .exec-modal-scroll table {
+          font-variant-numeric: tabular-nums;
+          font-feature-settings: "tnum" 1;
+        }
+        .exec-modal-scroll td, .exec-modal-scroll th {
+          font-variant-numeric: tabular-nums;
+          font-feature-settings: "tnum" 1;
+        }
       `}</style>
-      <table style={{ width: '100%', minWidth, borderCollapse: 'separate', borderSpacing: 0, fontSize: '0.78rem' }}>
+      <table style={{ width: '100%', minWidth, borderCollapse: 'separate', borderSpacing: 0, fontSize: '0.78rem', fontVariantNumeric: 'tabular-nums', fontFeatureSettings: '"tnum" 1' }}>
         {children}
       </table>
     </div>
@@ -187,7 +195,8 @@ const TH = ({ children, align = 'left', style = {} }) => (
     padding: '10px 12px', textAlign: align, fontSize: '0.65rem', color: '#64748b', fontWeight: 700,
     textTransform: 'uppercase', letterSpacing: '0.03em', borderBottom: '2px solid #e2e8f0',
     background: '#f8fafc', position: 'sticky', top: 0, zIndex: 10, whiteSpace: 'normal',
-    wordBreak: 'normal', lineHeight: '1.25', verticalAlign: 'bottom', userSelect: 'none', ...style
+    wordBreak: 'normal', lineHeight: '1.25', verticalAlign: 'bottom', userSelect: 'none',
+    fontVariantNumeric: 'tabular-nums', fontFeatureSettings: '"tnum" 1', ...style
   }}>
     {children}
   </th>
@@ -197,7 +206,8 @@ const TD = ({ children, align = 'left', bold = false, color, style = {} }) => (
   <td style={{
     padding: '10px 12px', textAlign: align, fontSize: '0.73rem',
     fontWeight: bold ? 700 : 500, color: color || (bold ? '#1e293b' : '#334155'),
-    borderBottom: '1px solid #f1f5f9', whiteSpace: 'nowrap', ...style
+    borderBottom: '1px solid #f1f5f9', whiteSpace: 'nowrap',
+    fontVariantNumeric: 'tabular-nums', fontFeatureSettings: '"tnum" 1', ...style
   }}>
     {children}
   </td>
@@ -209,7 +219,8 @@ const TF = ({ children, align = 'left', bold = true, color = '#1e40af', bg = '#e
     fontWeight: bold ? 800 : 600, color: color,
     borderTop, borderBottom: 'none',
     background: bg, position: 'sticky', bottom: 0, zIndex: 12,
-    whiteSpace: 'nowrap', boxShadow: '0 -2px 6px rgba(15, 23, 42, 0.08)', ...style
+    whiteSpace: 'nowrap', boxShadow: '0 -2px 6px rgba(15, 23, 42, 0.08)',
+    fontVariantNumeric: 'tabular-nums', fontFeatureSettings: '"tnum" 1', ...style
   }}>
     {children}
   </td>

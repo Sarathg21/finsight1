@@ -308,15 +308,15 @@ export const KPI_TOOLTIP_DATA = {
   roi: {
     title: 'ROI % (Return on Investment)',
     definition:
-      'Measures the return generated on the total capital invested in the business, expressed as a percentage of total assets.',
-    formula: 'ROI (%) = (YTD Net Profit ÷ Total Assets) × 100',
+      'Measures the return generated on the total capital invested in the business, expressed as a percentage of total investment.',
+    formula: 'ROI (%) = (YTD Net Profit ÷ Total Investment) × 100',
     calculationBasis:
-      'YTD-Based — always uses YTD Net Profit (not annualised) over Closing Total Assets',
+      'YTD-Based — always uses YTD Net Profit (not annualised) over Closing Total Investment',
     source: 'P&L Analytics + Financial Position (Balance Sheet) Module',
     notes: [
       'IMPORTANT: ROI always uses YTD Net Profit. It is NOT annualised regardless of the reporting period selected.',
-      'Total Assets is taken as the closing balance at the period-end date.',
-      'A higher ROI % indicates more efficient use of the total asset base to generate profit.',
+      'Total Investment is taken as the closing balance at the period-end date.',
+      'A higher ROI % indicates more efficient use of the total investment base to generate profit.',
       'This is a composite metric combining P&L and Balance Sheet data.',
       'ROI will typically be lower in early months of the year and build up as YTD profit accumulates.',
     ],
