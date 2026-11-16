@@ -65,19 +65,6 @@ const SERIES = [
   },
 ];
 
-/* ── Demo-mode hardcoded fallback (used when no data prop is passed) ── */
-const RAW_DATA = [
-  { month: 'Sep-25', revenue: 2500, grossProfit: 420, ebitda: 310, netProfit: 195 },
-  { month: 'Oct-25', revenue: 780, grossProfit: 210, ebitda: 155, netProfit: 88 },
-  { month: 'Nov-25', revenue: 860, grossProfit: 245, ebitda: 178, netProfit: 110 },
-  { month: 'Dec-25', revenue: 590, grossProfit: -65, ebitda: -48, netProfit: -150 },
-  { month: 'Jan-26', revenue: 720, grossProfit: 175, ebitda: 122, netProfit: 64 },
-  { month: 'Feb-26', revenue: 810, grossProfit: 228, ebitda: 162, netProfit: 95 },
-  { month: 'Mar-26', revenue: 930, grossProfit: 270, ebitda: 198, netProfit: 128 },
-  { month: 'Apr-26', revenue: 1050, grossProfit: 310, ebitda: 234, netProfit: 155 },
-  { month: 'May-26', revenue: 1180, grossProfit: 355, ebitda: 272, netProfit: 188 },
-];
-
 /**
  * normalizeApiData — converts API response rows to internal chart format.
  * API:      { period_name, total_revenue, gross_profit, ebitda, net_profit }
@@ -158,7 +145,7 @@ const parsePeriodOrder = (row, index) => {
 
 function normalizeApiData(apiRows) {
   if (!Array.isArray(apiRows) || apiRows.length === 0) {
-    return RAW_DATA;
+    return [];
   }
 
   return apiRows
@@ -1113,7 +1100,7 @@ function PremiumLegend({ series, hidden, hoveredKey, onToggle, onHover, onHoverE
 /**
  * PLTrendCard — Enterprise P&L Trend Chart
  *
- * Props (all optional — falls back to demo RAW_DATA when not provided):
+ * Props (all optional):
  *   data      {Array}   Live API rows from fetchPLTrend()
  *                       Shape: [{ period_name, total_revenue, gross_profit, ebitda, net_profit }]
  *   loading   {boolean} Shows skeleton shimmer overlay while data is loading
@@ -1122,7 +1109,7 @@ function PremiumLegend({ series, hidden, hoveredKey, onToggle, onHover, onHoverE
 export default function PLTrendCard({ data: propData, loading: propLoading = false, currency: propCurrency = 'AED', onExport }) {
   /* ─── Resolve live vs demo data source ─── */
   const activeData = useMemo(
-    () => (propData && propData.length > 0 ? normalizeApiData(propData) : RAW_DATA),
+    () => normalizeApiData(propData ?? []),
     [propData]
   );
 
