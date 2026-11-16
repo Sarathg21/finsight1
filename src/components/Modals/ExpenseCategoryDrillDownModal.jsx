@@ -213,6 +213,115 @@ const normalizeMultiValue = (value) => {
     return [String(value)];
 };
 
+
+/* =========================================================
+   SELECTED REPORTING PERIOD / DATA-ENTRY STATUS
+   Visible from the first day of the selected reporting month
+   through the 9th of the following month. Hidden from the 10th.
+========================================================= */
+
+const OPEX_MONTH_LOOKUP = {
+    jan: 0, january: 0,
+    feb: 1, february: 1,
+    mar: 2, march: 2,
+    apr: 3, april: 3,
+    may: 4,
+    jun: 5, june: 5,
+    jul: 6, july: 6,
+    aug: 7, august: 7,
+    sep: 8, sept: 8, september: 8,
+    oct: 9, october: 9,
+    nov: 10, november: 10,
+    dec: 11, december: 11,
+};
+
+const getOpexSelectedOptionLabels = (selectedValues, options = []) => {
+    const selected = normalizeMultiValue(selectedValues).map(String);
+    return selected.map((value) => {
+        const option = (Array.isArray(options) ? options : []).find(
+            (item) => String(getFilterOptionId(item)) === value
+        );
+        return option ? String(getFilterOptionName(option)) : value;
+    });
+};
+
+const getOpexMonthAndEmbeddedYear = (periodLabel) => {
+    const label = String(periodLabel ?? "").trim();
+    if (!label) return null;
+
+    const isoMatch = label.match(/(?:^|\D)(\d{4})[-/](\d{1,2})(?:\D|$)/);
+    if (isoMatch) {
+        const month = Number(isoMatch[2]);
+        if (month >= 1 && month <= 12) {
+            return { monthIndex: month - 1, year: Number(isoMatch[1]) };
+        }
+    }
+
+    const monthYearMatch = label.match(
+        /([a-z]{3,9})[\s\-/]+(\d{2,4})|(?:^|\D)(\d{2,4})[\s\-/]+([a-z]{3,9})/i
+    );
+    if (monthYearMatch) {
+        const monthText = (monthYearMatch[1] || monthYearMatch[4] || "").toLowerCase();
+        const rawYear = monthYearMatch[2] || monthYearMatch[3];
+        const monthIndex = OPEX_MONTH_LOOKUP[monthText];
+        if (monthIndex !== undefined) {
+            let year = Number(rawYear);
+            if (rawYear.length === 2) year += year >= 70 ? 1900 : 2000;
+            return { monthIndex, year };
+        }
+    }
+
+    const monthMatch = label.match(/[a-z]{3,9}/i);
+    if (monthMatch) {
+        const monthIndex = OPEX_MONTH_LOOKUP[monthMatch[0].toLowerCase()];
+        if (monthIndex !== undefined) return { monthIndex, year: null };
+    }
+
+    const numericMonth = Number(label);
+    if (Number.isInteger(numericMonth) && numericMonth >= 1 && numericMonth <= 12) {
+        return { monthIndex: numericMonth - 1, year: null };
+    }
+
+    return null;
+};
+
+const getOpexYearNumber = (yearLabel) => {
+    const match = String(yearLabel ?? "").match(/\d{4}/);
+    return match ? Number(match[0]) : null;
+};
+
+const isOpexDataEntryInProgress = (selectedFilters, filterOptions, now = new Date()) => {
+    const selectedPeriods = getOpexSelectedOptionLabels(
+        selectedFilters?.period,
+        filterOptions?.periods
+    );
+    const selectedYears = getOpexSelectedOptionLabels(
+        selectedFilters?.year,
+        filterOptions?.years
+    )
+        .map(getOpexYearNumber)
+        .filter((year) => Number.isInteger(year));
+
+    if (!selectedPeriods.length) return false;
+
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+    return selectedPeriods.some((periodLabel) => {
+        const period = getOpexMonthAndEmbeddedYear(periodLabel);
+        if (!period) return false;
+
+        const yearsToCheck = period.year
+            ? [period.year]
+            : selectedYears;
+
+        return yearsToCheck.some((year) => {
+            const reportingMonthStart = new Date(year, period.monthIndex, 1);
+            const hideFrom = new Date(year, period.monthIndex + 1, 10);
+            return today >= reportingMonthStart && today < hideFrom;
+        });
+    });
+};
+
 /* =========================================================
    CUSTOM MULTI-SELECT DROPDOWN COMPONENT (MATCHING UI REFERENCE)
 ========================================================= */
@@ -686,6 +795,10 @@ export default function ExpenseCategoryDrillDownModal({
     );
     const [viewAllOptionsLoading, setViewAllOptionsLoading] = useState(false);
     const viewAllOptionsRequestRef = useRef(0);
+    const showDataEntryInProgress = isOpexDataEntryInProgress(
+        viewAllFilters,
+        viewAllFilterOptions
+    );
 
     useEffect(() => {
         setViewAllFilterOptions((previous) => ({
@@ -1612,6 +1725,60 @@ export default function ExpenseCategoryDrillDownModal({
             }
         }
 
+        @keyframes expenseDataEntryDotBlink {
+            0%, 100% {
+                opacity: 0.35;
+                transform: scale(0.78);
+                box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.10);
+            }
+            50% {
+                opacity: 1;
+                transform: scale(1);
+                box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.18);
+            }
+        }
+
+        .expense-data-entry-progress-banner {
+            width: min(408px, 100%);
+            height: 32px;
+            min-height: 32px;
+            margin: 0 auto 16px;
+            padding: 0 16px;
+            box-sizing: border-box;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            border-radius: 9px;
+            background: linear-gradient(100deg, #c51f23 0%, #d32226 50%, #c51f23 100%);
+            color: #ffffff;
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: 0.045em;
+            line-height: 1;
+            text-align: center;
+            white-space: nowrap;
+            box-shadow: 0 5px 14px rgba(197, 31, 35, 0.18);
+        }
+
+        .expense-data-entry-progress-dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            min-width: 8px;
+            border-radius: 50%;
+            background: #ffffff;
+            animation: expenseDataEntryDotBlink 900ms ease-in-out infinite;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .expense-data-entry-progress-dot {
+                animation: none;
+                opacity: 1;
+                transform: none;
+            }
+        }
+
         .expense-drilldown-modal {
             animation: expenseDrillDownFadeIn 220ms ease-out;
         }
@@ -1814,8 +1981,8 @@ export default function ExpenseCategoryDrillDownModal({
                                 flexShrink: 0,
                             }}
                         >
-                            <button type="button" onClick={() => setDisplayUnit("AED")} style={{ height: "30px", padding: "0 12px", border: "none", borderRadius: "7px", background: displayUnit === "AED" ? "#ffffff" : "transparent", color: displayUnit === "AED" ? "#2b3b75" : "#64748b", fontSize: "12px", fontWeight: displayUnit === "AED" ? 700 : 600, cursor: "pointer", boxShadow: displayUnit === "AED" ? "0 1px 3px rgba(15, 23, 42, 0.10)" : "none", outline: "none" }}>AED</button>
-                            <button type="button" onClick={() => setDisplayUnit("AED_MILLIONS")} style={{ height: "30px", padding: "0 12px", border: "none", borderRadius: "7px", background: displayUnit === "AED_MILLIONS" ? "#ffffff" : "transparent", color: displayUnit === "AED_MILLIONS" ? "#2b3b75" : "#64748b", fontSize: "12px", fontWeight: displayUnit === "AED_MILLIONS" ? 700 : 600, cursor: "pointer", boxShadow: displayUnit === "AED_MILLIONS" ? "0 1px 3px rgba(15, 23, 42, 0.10)" : "none", outline: "none" }}>AED Millions</button>
+                            <button type="button" onClick={() => setDisplayUnit("AED")} style={{ height: "30px", padding: "0 12px", border: "none", borderRadius: "7px", background: displayUnit === "AED" ? "#2563eb" : "transparent", color: displayUnit === "AED" ? "#ffffff" : "#64748b", fontSize: "12px", fontWeight: displayUnit === "AED" ? 700 : 600, cursor: "pointer", boxShadow: displayUnit === "AED" ? "0 2px 6px rgba(37, 99, 235, 0.28)" : "none", outline: "none", transition: "all 160ms ease" }}>AED</button>
+                            <button type="button" onClick={() => setDisplayUnit("AED_MILLIONS")} style={{ height: "30px", padding: "0 12px", border: "none", borderRadius: "7px", background: displayUnit === "AED_MILLIONS" ? "#2563eb" : "transparent", color: displayUnit === "AED_MILLIONS" ? "#ffffff" : "#64748b", fontSize: "12px", fontWeight: displayUnit === "AED_MILLIONS" ? 700 : 600, cursor: "pointer", boxShadow: displayUnit === "AED_MILLIONS" ? "0 2px 6px rgba(37, 99, 235, 0.28)" : "none", outline: "none", transition: "all 160ms ease" }}>AED Millions</button>
                         </div>
 
                         {/* Maximize / Restore and Close stay on the same row */}
@@ -2066,6 +2233,18 @@ export default function ExpenseCategoryDrillDownModal({
                             </div>
                         ) : (
                             <>
+                                {showDataEntryInProgress && (
+                                    <div
+                                        className="expense-data-entry-progress-banner"
+                                        role="status"
+                                        aria-live="polite"
+                                    >
+                                        <span className="expense-data-entry-progress-dot" aria-hidden="true" />
+                                        <span>DATA ENTRY IS IN PROGRESS</span>
+                                        <span className="expense-data-entry-progress-dot" aria-hidden="true" />
+                                    </div>
+                                )}
+
                                 {/* =================================================
                                 SUMMARY CARDS
                             ================================================= */}

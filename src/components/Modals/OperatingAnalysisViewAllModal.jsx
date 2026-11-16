@@ -444,6 +444,91 @@ const getOptionId = (option) => {
 };
 
 
+
+/* =========================================================
+   OPEX VIEW ALL - DATA ENTRY STATUS
+   Display-only logic based on the Year and Period selected
+   inside this View All modal. No API/filter values are changed.
+========================================================= */
+const OPEX_MONTH_INDEX = {
+    jan: 0, january: 0,
+    feb: 1, february: 1,
+    mar: 2, march: 2,
+    apr: 3, april: 3,
+    may: 4,
+    jun: 5, june: 5,
+    jul: 6, july: 6,
+    aug: 7, august: 7,
+    sep: 8, sept: 8, september: 8,
+    oct: 9, october: 9,
+    nov: 10, november: 10,
+    dec: 11, december: 11,
+};
+
+const getOpexSelectedLabels = (values, options = []) => {
+    const selected = Array.isArray(values) ? values : (values == null || values === "" ? [] : [values]);
+    return selected.map((value) => {
+        if (value && typeof value === "object") {
+            return String(getOptionDisplayName(value) || getOptionId(value) || "").trim();
+        }
+        const raw = String(value).trim();
+        const match = (Array.isArray(options) ? options : []).find(
+            (option) => String(getOptionId(option)).trim() === raw
+        );
+        return String(match ? getOptionDisplayName(match) : raw).trim();
+    }).filter(Boolean);
+};
+
+const getOpexMonthIndex = (periodLabel) => {
+    const value = String(periodLabel ?? "").trim().toLowerCase();
+    if (!value) return -1;
+
+    const namedMonth = Object.keys(OPEX_MONTH_INDEX).find((month) =>
+        new RegExp(`(^|[^a-z])${month}([^a-z]|$)`, "i").test(value)
+    );
+    if (namedMonth) return OPEX_MONTH_INDEX[namedMonth];
+
+    // Supports month numbers (1-12), including numeric option IDs.
+    const numeric = value.match(/^(?:0?([1-9])|1([0-2]))$/);
+    if (numeric) return Number(numeric[1] || `1${numeric[2]}`) - 1;
+
+    // Supports values such as 2026-10 or 2026/10.
+    const yearMonth = value.match(/\b\d{4}[-/](0?[1-9]|1[0-2])\b/);
+    if (yearMonth) return Number(yearMonth[1]) - 1;
+
+    return -1;
+};
+
+const getOpexYearNumber = (yearLabel) => {
+    const match = String(yearLabel ?? "").match(/\b(19|20|21)\d{2}\b/);
+    return match ? Number(match[0]) : null;
+};
+
+const isOpexDataEntryInProgress = (selectedFilters, filterOptions = {}, now = new Date()) => {
+    const years = getOpexSelectedLabels(
+        selectedFilters?.year,
+        filterOptions?.years || filterOptions?.fiscal_years || []
+    ).map(getOpexYearNumber).filter(Number.isFinite);
+
+    const periods = getOpexSelectedLabels(
+        selectedFilters?.period,
+        filterOptions?.periods || []
+    ).map((label) => ({ label, month: getOpexMonthIndex(label) }))
+        .filter((item) => item.month >= 0);
+
+    if (!years.length || !periods.length) return false;
+
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    return years.some((year) => periods.some(({ month }) => {
+        const reportingMonthStart = new Date(year, month, 1);
+        // The status remains visible through the 9th of the next month.
+        // It disappears at the start of the 10th.
+        const statusEndExclusive = new Date(year, month + 1, 10);
+        return today >= reportingMonthStart && today < statusEndExclusive;
+    }));
+};
+
+
 /* =========================================================
    FIND SELECTED VALUE DISPLAY NAME
 ========================================================= */
@@ -2068,6 +2153,13 @@ export default function OperatingAnalysisViewAllModal({
     });
     const [viewAllFilterOptions, setViewAllFilterOptions] = useState(() => normalizeModalFilterOptions(filterOptions));
     const [viewAllOptionsLoading, setViewAllOptionsLoading] = useState(false);
+
+    // Re-evaluates immediately when the View All Year or Period selection changes.
+    // The banner is display-only and does not affect Apply, Reset, API calls or exports.
+    const showDataEntryInProgress = isOpexDataEntryInProgress(
+        viewAllFilters,
+        viewAllFilterOptions
+    );
     const viewAllRequestSequenceRef = useRef(0);
     const initialViewAllFiltersRef = useRef(null);
 
@@ -5040,6 +5132,67 @@ export default function OperatingAnalysisViewAllModal({
 
                 }
 
+
+                @keyframes opexDataEntryPulse {
+                    0%, 100% {
+                        opacity: 1;
+                        box-shadow: 0 5px 16px rgba(185, 28, 28, 0.18);
+                        transform: translateY(0);
+                    }
+                    50% {
+                        opacity: 0.78;
+                        box-shadow: 0 7px 22px rgba(185, 28, 28, 0.32);
+                        transform: translateY(-1px);
+                    }
+                }
+
+                .opex-data-entry-progress-banner {
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    gap: 11px;
+                    width: 408px;
+                    max-width: calc(100% - 40px);
+                    height: 32px;
+                    min-height: 32px;
+                    margin: 12px auto 0;
+                    padding: 0 16px;
+                    box-sizing: border-box;
+                    border: 1px solid rgba(185, 28, 28, 0.35);
+                    border-radius: 10px;
+                    background: linear-gradient(105deg, #b91c1c 0%, #c52222 48%, #b91c1c 100%);
+                    color: #ffffff;
+                    font-size: 13px;
+                    font-weight: 800;
+                    letter-spacing: 0.35px;
+                    line-height: 1;
+                    text-align: center;
+                    white-space: nowrap;
+                    animation: opexDataEntryPulse 1.35s ease-in-out infinite;
+                }
+
+                .opex-data-entry-progress-dot {
+                    width: 8px;
+                    height: 8px;
+                    flex: 0 0 8px;
+                    border-radius: 50%;
+                    background: #ffffff;
+                    box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.18);
+                    animation: opexDataEntryDot 0.9s ease-in-out infinite;
+                }
+
+                @keyframes opexDataEntryDot {
+                    0%, 100% { opacity: 1; transform: scale(1); }
+                    50% { opacity: 0.45; transform: scale(0.78); }
+                }
+
+                @media (prefers-reduced-motion: reduce) {
+                    .opex-data-entry-progress-banner,
+                    .opex-data-entry-progress-dot {
+                        animation: none !important;
+                    }
+                }
+
             `}</style>
 
 
@@ -5383,6 +5536,18 @@ export default function OperatingAnalysisViewAllModal({
 
                     </div>
 
+
+                    {showDataEntryInProgress && (
+                        <div
+                            className="opex-data-entry-progress-banner"
+                            role="status"
+                            aria-live="polite"
+                        >
+                            <span className="opex-data-entry-progress-dot" aria-hidden="true" />
+                            <span>DATA ENTRY IS IN PROGRESS</span>
+                            <span className="opex-data-entry-progress-dot" aria-hidden="true" />
+                        </div>
+                    )}
 
                     {/* =================================================
                         CONTENT

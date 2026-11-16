@@ -1,4 +1,5 @@
 
+
 import React, {
     useEffect,
     useMemo,
@@ -179,6 +180,146 @@ const getPeriodMonthIndex = (periodValue) => {
     }
 
     return -1;
+};
+
+
+/* =========================================================
+   DATA ENTRY IN PROGRESS BANNER
+   Visible from the first day of the selected reporting month
+   through the 9th of the following month. Hidden from the 10th.
+   Visibility is derived from the selected Year and Period filters.
+========================================================= */
+const getOpexFilterText = (value) => {
+    if (value === null || value === undefined || value === "") return "";
+    if (typeof value === "object") {
+        return String(
+            value?.value ??
+            value?.id ??
+            value?.code ??
+            value?.year ??
+            value?.period_name ??
+            value?.name ??
+            value?.label ??
+            ""
+        ).trim();
+    }
+    return String(value).trim();
+};
+
+const getOpexSelectedYearNumber = (yearValue, periodValue) => {
+    const yearText = getOpexFilterText(yearValue);
+    const directYear = yearText.match(/\b(19|20)\d{2}\b/);
+    if (directYear) return Number(directYear[0]);
+
+    const periodText = getOpexFilterText(periodValue);
+    const fullYear = periodText.match(/\b(19|20)\d{2}\b/);
+    if (fullYear) return Number(fullYear[0]);
+
+    const shortYear = periodText.match(/(?:^|[-/\s])(\d{2})$/);
+    if (shortYear) return 2000 + Number(shortYear[1]);
+
+    return null;
+};
+
+const isOpexDataEntryInProgress = (selectedFilters, now = new Date()) => {
+    const selectedYears = Array.isArray(selectedFilters?.year)
+        ? selectedFilters.year
+        : selectedFilters?.year !== null && selectedFilters?.year !== undefined && selectedFilters?.year !== ""
+            ? [selectedFilters.year]
+            : [];
+    const selectedPeriods = Array.isArray(selectedFilters?.period)
+        ? selectedFilters.period
+        : selectedFilters?.period !== null && selectedFilters?.period !== undefined && selectedFilters?.period !== ""
+            ? [selectedFilters.period]
+            : [];
+
+    if (!selectedPeriods.length) return false;
+
+    const yearsToCheck = selectedYears.length ? selectedYears : [null];
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+    return yearsToCheck.some((yearValue) =>
+        selectedPeriods.some((periodValue) => {
+            const monthIndex = getPeriodMonthIndex(periodValue);
+            const year = getOpexSelectedYearNumber(yearValue, periodValue);
+            if (monthIndex < 0 || !Number.isInteger(year)) return false;
+
+            const reportingMonthStart = new Date(year, monthIndex, 1);
+            const hideFrom = new Date(year, monthIndex + 1, 10);
+            return today >= reportingMonthStart && today < hideFrom;
+        })
+    );
+};
+
+const OpexDataEntryProgressBanner = ({ visible }) => {
+    if (!visible) return null;
+
+    return (
+        <div
+            role="status"
+            aria-live="polite"
+            style={{
+                width: 408,
+                maxWidth: "calc(100% - 24px)",
+                height: 32,
+                minHeight: 32,
+                margin: "10px auto 12px",
+                padding: "0 14px",
+                boxSizing: "border-box",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 10,
+                borderRadius: 9,
+                background: "linear-gradient(90deg, #C91F25 0%, #B91C1C 50%, #C91F25 100%)",
+                boxShadow: "0 5px 16px rgba(185, 28, 28, 0.20)",
+                color: "#FFFFFF",
+                fontSize: 11,
+                lineHeight: 1,
+                fontWeight: 800,
+                letterSpacing: "0.045em",
+                textAlign: "center",
+                flexShrink: 0,
+            }}
+        >
+            <span
+                aria-hidden="true"
+                style={{
+                    width: 8,
+                    height: 8,
+                    minWidth: 8,
+                    borderRadius: "50%",
+                    background: "#FFFFFF",
+                    boxShadow: "0 0 7px rgba(255,255,255,0.85)",
+                    animation: "opexDataEntryDotBlink 1s ease-in-out infinite",
+                }}
+            />
+            <span>DATA ENTRY IS IN PROGRESS</span>
+            <span
+                aria-hidden="true"
+                style={{
+                    width: 8,
+                    height: 8,
+                    minWidth: 8,
+                    borderRadius: "50%",
+                    background: "#FFFFFF",
+                    boxShadow: "0 0 7px rgba(255,255,255,0.85)",
+                    animation: "opexDataEntryDotBlink 1s ease-in-out infinite",
+                }}
+            />
+            <style>{`
+                @keyframes opexDataEntryDotBlink {
+                    0%, 100% { opacity: 1; transform: scale(1); }
+                    50% { opacity: 0.22; transform: scale(0.72); }
+                }
+                @media (prefers-reduced-motion: reduce) {
+                    [role="status"] span[aria-hidden="true"] {
+                        animation: none !important;
+                    }
+                }
+            `}</style>
+        </div>
+    );
 };
 
 const getSelectedPeriodValues = (value) => {
@@ -1908,7 +2049,15 @@ function MonthOnMonthOpexViewAllModal({
         }));
         if (groupId) await fetchModalOptions({ legal_group_id: [String(groupId)] });
         if (typeof onResetFilters === "function") {
-            await onResetFilters();
+            // The parent resolves the latest available Period from its live
+            // filter-options response. Sync that exact reset state back into
+            // this modal so the Period dropdown visibly shows the new default.
+            const appliedResetFilters = await onResetFilters();
+            if (appliedResetFilters && typeof appliedResetFilters === "object") {
+                setFilters(normalizeFilterState(appliedResetFilters));
+            } else {
+                setFilters(resetFilters);
+            }
             return;
         }
         if (typeof onApplyFilters === "function") await onApplyFilters(resetFilters);
@@ -2287,6 +2436,10 @@ function MonthOnMonthOpexViewAllModal({
                         handleExport={(format) => handleExport?.(format, filters)}
                     />
                 </div>
+
+                <OpexDataEntryProgressBanner
+                    visible={isOpexDataEntryInProgress(filters)}
+                />
 
                 <div
                     className="mom-opex-viewall-scroll"
@@ -3094,18 +3247,35 @@ export default function MonthOnMonthOpexReport({
 
     // APPLY View All filters and wait for the parent to refresh backend data.
     const handleApplyViewAllFilters = async (selectedFilters = viewAllFilters) => {
+        const selectedPeriod = getSelectedFilterValues(selectedFilters?.period);
+        const appliedPeriod = getSelectedFilterValues(appliedMainFilters?.period);
+        const dashboardPeriod = getSelectedFilterValues(periodName);
+        const fallbackPeriod = appliedPeriod.length
+            ? appliedPeriod
+            : dashboardPeriod;
+        const requiredPeriod = selectedPeriod.length
+            ? selectedPeriod
+            : fallbackPeriod;
+
         const filtersToApply = {
             year: getSelectedFilterValues(selectedFilters?.year),
             legal_group: getSelectedFilterValues(selectedFilters?.legal_group),
             legal_entity: getSelectedFilterValues(selectedFilters?.legal_entity),
             parent_division: getSelectedFilterValues(selectedFilters?.parent_division),
             subdivision: getSelectedFilterValues(selectedFilters?.subdivision),
-            period: getSelectedFilterValues(selectedFilters?.period),
+            // The OPEX monthly endpoint requires at least one period_name.
+            // If Period is cleared in View All, retain the active dashboard period.
+            period: requiredPeriod,
             reporting_currency: getSelectedFilterValues(selectedFilters?.reporting_currency),
         };
 
-        // Period is optional: the API should receive the selected filters even
-        // when the user intentionally clears Period to view the full range.
+        if (!requiredPeriod.length) {
+            console.error(
+                "Cannot apply Month-on-Month View All filters: select a reporting Period first."
+            );
+            return;
+        }
+
         try {
             setApplyingViewAllFilters(true);
             setViewAllFilters(filtersToApply);
@@ -3130,12 +3300,56 @@ export default function MonthOnMonthOpexReport({
             setApplyingViewAllFilters(false);
         }
     };
-    // FIX: View All Reset filter mapping - restore initial View All filters 
+    // View All Reset restores the default filters and always selects the
+    // latest Period currently supplied by the live filter-options response.
     const handleViewAllReset = async () => {
-        const fallbackPeriod = getSelectedFilterValues(periodName);
-        const initialPeriod = (initialViewAllFiltersRef.current?.period && initialViewAllFiltersRef.current.period.length > 0)
-            ? initialViewAllFiltersRef.current.period
-            : fallbackPeriod;
+        const availablePeriods = Array.isArray(resolvedMainFilterOptions?.periods)
+            ? resolvedMainFilterOptions.periods
+            : [];
+
+        const getPeriodSortKey = (option) => {
+            const raw = typeof option === "object"
+                ? option?.period_name ?? option?.value ?? option?.id ?? option?.code ?? option?.name ?? option?.label ?? ""
+                : option;
+            const value = String(raw ?? "").trim();
+            if (!value) return Number.NEGATIVE_INFINITY;
+
+            // Supports YYYY-MM / YYYY-MM-DD and labels such as Oct-2026 / Oct-26.
+            const numeric = value.match(/^(\d{4})[-/](\d{1,2})/);
+            if (numeric) return Number(numeric[1]) * 100 + Number(numeric[2]);
+
+            const named = value.match(/^([A-Za-z]{3,9})[-\s]+(\d{2}|\d{4})$/);
+            if (named) {
+                const monthIndex = monthNameToIndex[named[1].toLowerCase()];
+                if (Number.isInteger(monthIndex)) {
+                    const year = Number(named[2]) < 100 ? 2000 + Number(named[2]) : Number(named[2]);
+                    return year * 100 + monthIndex + 1;
+                }
+            }
+
+            const embeddedYear = value.match(/\b(19|20)\d{2}\b/);
+            const monthIndex = getPeriodMonthIndex(option);
+            return embeddedYear && monthIndex >= 0
+                ? Number(embeddedYear[0]) * 100 + monthIndex + 1
+                : Number.NEGATIVE_INFINITY;
+        };
+
+        const explicitlyLatest = availablePeriods.find((option) =>
+            option && typeof option === "object" &&
+            (option.is_latest === true || option.latest === true || option.is_default === true || option.default === true)
+        );
+        const latestPeriodOption = explicitlyLatest || [...availablePeriods].sort(
+            (a, b) => getPeriodSortKey(b) - getPeriodSortKey(a)
+        )[0];
+        const latestPeriodValue = latestPeriodOption !== undefined
+            ? getResolvedOptionId(latestPeriodOption)
+            : "";
+
+        const resetPeriod = latestPeriodValue
+            ? [String(latestPeriodValue)]
+            : (getSelectedFilterValues(appliedMainFilters?.period).length
+                ? getSelectedFilterValues(appliedMainFilters?.period)
+                : getSelectedFilterValues(periodName));
 
         const resetFilters = {
             year: [
@@ -3154,7 +3368,7 @@ export default function MonthOnMonthOpexReport({
                 ...(initialViewAllFiltersRef.current?.subdivision || [])
             ],
             period: [
-                ...(initialPeriod || [])
+                ...(resetPeriod || [])
             ],
             reporting_currency: [
                 ...(initialViewAllFiltersRef.current?.reporting_currency || [reportingCurrency || "AED"])
@@ -3163,6 +3377,13 @@ export default function MonthOnMonthOpexReport({
 
         setViewAllFilters(resetFilters);
         setViewAllExpandedRows({});
+
+        if (!resetFilters.period.length) {
+            console.error(
+                "Cannot reset Month-on-Month View All: no reporting Period is available."
+            );
+            return;
+        }
 
         // Reset only the View All data; do not call the parent/main-table filter.
         try {
@@ -3184,6 +3405,10 @@ export default function MonthOnMonthOpexReport({
         } finally {
             setApplyingViewAllFilters(false);
         }
+
+        // Return the authoritative reset state so the modal's own controls
+        // display the same latest Period that was used for the API request.
+        return resetFilters;
     };
 
     /* =====================================================
@@ -3761,8 +3986,12 @@ export default function MonthOnMonthOpexReport({
     const handleViewAll = async () => {
         setShowExportMenu(false);
 
+        const initialPeriod = getSelectedFilterValues(appliedMainFilters?.period).length
+            ? getSelectedFilterValues(appliedMainFilters?.period)
+            : getSelectedFilterValues(periodName);
         const filtersToApply = {
             ...appliedMainFilters,
+            period: initialPeriod,
         };
 
         setViewAllFilters(filtersToApply);
@@ -3771,6 +4000,14 @@ export default function MonthOnMonthOpexReport({
         // Open the dedicated modal immediately.
         setViewAllFilteredData(null);
         setShowViewAll(true);
+
+        if (!filtersToApply.period.length) {
+            console.error(
+                "Cannot open Month-on-Month View All data: no reporting Period is available."
+            );
+            setViewAllFilteredData([]);
+            return;
+        }
 
         // Refresh only View All with the same API/filter mapping used by
         // the working main-table filter. Do not update main-table state.

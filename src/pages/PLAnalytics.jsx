@@ -1,6 +1,4 @@
-
-
-import { useState, useEffect, useCallback, useRef, Fragment } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo, Fragment, memo } from 'react';
 import { createPortal } from 'react-dom';
 import {
     LineChart, Line, BarChart, Bar, XAxis, YAxis,
@@ -14,6 +12,7 @@ import {
     fetchPLComparison,
     fetchPLExpenseBreakdown,
     fetchPLStatement,
+    fetchPLParentDivisionMonthly,
     exportPL,
 } from '../services/plApi';
 import { C, CHART_COLORS } from '../utils/theme';
@@ -22,7 +21,6 @@ import PLComparisonCard from '../components/Charts/PLComparisonCard';
 import ExpenseBreakdownCard from '../components/Charts/ExpenseBreakdownCard';
 import ExportButtons from "../components/Common/ExportButtons";
 import { HandCoins, Maximize2, Minimize2 } from "lucide-react";
-import CostStructureAnalysis from '../components/CostStructureAnalysis';
 
 
 /* ══════════════════════════════════════════════════════════════════
@@ -65,12 +63,122 @@ const __plDedupe = (name, request, args) => {
         () => { if (__plInFlightRequests.get(key) === promise) __plInFlightRequests.delete(key); });
     return promise;
 };
-const requestPLFilters = (args) => __plDedupe('filters', fetchPLFilters, args);
+// Filter-option responses are metadata for a specific session + filter scope.
+// Keep a short-lived cache so React StrictMode/effect reruns, opening View All,
+// and moving down the hierarchy can reuse options already fetched for the
+// exact same scope. The token is part of the key to prevent cross-user/RBAC
+// scope sharing. A short TTL keeps dropdown data fresh without changing APIs.
+const __plFilterOptionsCache = new Map();
+const __plFilterOptionsCacheTtlMs = 30_000;
+
+const requestPLFilters = (args) => {
+    const token = typeof localStorage !== 'undefined'
+        ? (localStorage.getItem('finsight_token') || 'anonymous')
+        : 'anonymous';
+    const cacheKey = `${token}:filters:${JSON.stringify(__plStableKey(args ?? {}))}`;
+    const cached = __plFilterOptionsCache.get(cacheKey);
+
+    if (cached && cached.expiresAt > Date.now()) {
+        return Promise.resolve(cached.value);
+    }
+    if (cached) __plFilterOptionsCache.delete(cacheKey);
+
+    return __plDedupe('filters', async (requestArgs) => {
+        const result = await fetchPLFilters(requestArgs);
+        __plFilterOptionsCache.set(cacheKey, {
+            value: result,
+            expiresAt: Date.now() + __plFilterOptionsCacheTtlMs,
+        });
+
+        // Bound memory use during long-lived dashboard sessions.
+        if (__plFilterOptionsCache.size > 100) {
+            const now = Date.now();
+            for (const [key, entry] of __plFilterOptionsCache) {
+                if (entry.expiresAt <= now) __plFilterOptionsCache.delete(key);
+            }
+            while (__plFilterOptionsCache.size > 100) {
+                const oldestKey = __plFilterOptionsCache.keys().next().value;
+                if (oldestKey === undefined) break;
+                __plFilterOptionsCache.delete(oldestKey);
+            }
+        }
+        return result;
+    }, args);
+};
 const requestPLSummary = (args) => __plDedupe('summary', fetchPLSummary, args);
 const requestPLTrend = (args) => __plDedupe('trend', fetchPLTrend, args);
 const requestPLComparison = (args) => __plDedupe('comparison', fetchPLComparison, args);
 const requestPLExpenseBreakdown = (args) => __plDedupe('expense-breakdown', fetchPLExpenseBreakdown, args);
 const requestPLStatement = (args) => __plDedupe('statement', fetchPLStatement, args);
+// The yearly Parent Division MoM endpoint is independent of the statement's
+// selected Period and Compare With values. Strip those fields before both the
+// request and its cache identity are created.
+//
+// Keep successful responses outside the React component so closing/reopening
+// the View All tab does not discard the cache. The session token is included
+// in the key to prevent data from being reused across login/RBAC sessions.
+const __plParentDivisionMonthlyCache = new Map();
+const __plParentDivisionMonthlyCacheTtlMs = 2 * 60 * 1000;
+
+const __plMonthlyIds = (value) => {
+    const values = Array.isArray(value) ? value : value === null || value === undefined || value === '' ? [] : [value];
+    return values
+        .filter((item) => item !== null && item !== undefined && String(item).trim() !== '' && String(item).toLowerCase() !== 'all')
+        .map((item) => String(item))
+        .sort();
+};
+
+const requestPLParentDivisionMonthly = (args = {}) => {
+    const source = args || {};
+    const monthlyFilters = {
+        legalGroupId: __plMonthlyIds(source.legalGroupId),
+        legalEntityId: __plMonthlyIds(source.legalEntityId),
+        parentDivisionId: __plMonthlyIds(source.parentDivisionId),
+        subdivisionId: __plMonthlyIds(source.subdivisionId),
+        year: __plMonthlyIds(source.year),
+        currency: source.currency || source.reportingCurrency || 'AED',
+    };
+
+    const token = typeof localStorage !== 'undefined'
+        ? (localStorage.getItem('finsight_token') || 'anonymous')
+        : 'anonymous';
+    const cacheKey = `${token}:parent-division-monthly:${JSON.stringify(__plStableKey(monthlyFilters))}`;
+    const cached = __plParentDivisionMonthlyCache.get(cacheKey);
+
+    if (cached && cached.expiresAt > Date.now()) {
+        return Promise.resolve(cached.value);
+    }
+    if (cached) __plParentDivisionMonthlyCache.delete(cacheKey);
+
+    // Keep the API argument shape consistent with the existing service helper.
+    // Period and Compare With are deliberately absent from the yearly request.
+    const requestArgs = {
+        ...monthlyFilters,
+        reportingCurrency: monthlyFilters.currency,
+    };
+
+    return __plDedupe('parent-division-monthly', fetchPLParentDivisionMonthly, requestArgs)
+        .then((response) => {
+            __plParentDivisionMonthlyCache.set(cacheKey, {
+                value: response,
+                expiresAt: Date.now() + __plParentDivisionMonthlyCacheTtlMs,
+            });
+
+            // Bound cache growth during long dashboard sessions.
+            if (__plParentDivisionMonthlyCache.size > 50) {
+                const now = Date.now();
+                for (const [key, entry] of __plParentDivisionMonthlyCache) {
+                    if (entry.expiresAt <= now) __plParentDivisionMonthlyCache.delete(key);
+                }
+                while (__plParentDivisionMonthlyCache.size > 50) {
+                    const oldestKey = __plParentDivisionMonthlyCache.keys().next().value;
+                    if (oldestKey === undefined) break;
+                    __plParentDivisionMonthlyCache.delete(oldestKey);
+                }
+            }
+            return response;
+        });
+};
 
 const getPLStatementRows = (response) => {
     if (Array.isArray(response?.rows)) return response.rows;
@@ -864,13 +972,23 @@ function ModalCloseButton({ onClick }) {
 function ViewAllModal({ isOpen, onClose, title, subtitle, children }) {
     const bodyRef = useRef(null);
     const overlayRef = useRef(null);
+    const onCloseRef = useRef(onClose);
     const [isMaximized, setIsMaximized] = useState(false);
+
+    // Keep the latest close callback without restarting the modal lifecycle.
+    // Parent renders caused by filter changes must not reset maximize state.
+    onCloseRef.current = onClose;
 
     useEffect(() => {
         if (!isOpen) return;
-        // Each View All opening starts in the centered windowed state.
+
+        // Reset to windowed mode only when this View All modal is opened.
+        // Filter changes do not change isOpen, so maximized mode remains intact.
         setIsMaximized(false);
-        const esc = (e) => { if (e.key === 'Escape') onClose(); };
+
+        const esc = (e) => {
+            if (e.key === 'Escape') onCloseRef.current?.();
+        };
         document.addEventListener('keydown', esc);
 
         const prevOverflow = document.body.style.overflow;
@@ -883,7 +1001,7 @@ function ViewAllModal({ isOpen, onClose, title, subtitle, children }) {
             document.removeEventListener('keydown', esc);
             document.body.style.overflow = prevOverflow;
         };
-    }, [isOpen, onClose]);
+    }, [isOpen]);
 
     if (!isOpen) return null;
 
@@ -1151,6 +1269,22 @@ const getPLPeriodInProgress = (periodName, selectedYear, today = new Date()) => 
     const currentDate = new Date(today.getFullYear(), today.getMonth(), today.getDate());
     return currentDate >= periodStart && currentDate < cutoffExclusive;
 };
+
+/* Shared status banner for the dashboard and every View All modal. */
+function PLInProgressBanner({ periodLabel = '' }) {
+    return (
+        <div
+            className="pl-period-in-progress-banner"
+            role="status"
+            aria-live="polite"
+            aria-label={`P&L report for ${periodLabel || 'the selected period'} is in progress`}
+        >
+            <span className="pl-period-in-progress-dot" aria-hidden="true" />
+            DATA ENTRY IS IN PROGRESS
+            <span className="pl-period-in-progress-dot" aria-hidden="true" />
+        </div>
+    );
+}
 
 /* ── KPI Card ─────────────────────────────────────────────────── */
 function KPICard({
@@ -1629,7 +1763,10 @@ function StatementRowsRenderer({
 }) {
     const [collapsedSections, setCollapsedSections] = useState({});
 
-    const orderedRows = (Array.isArray(rows) ? rows : [])
+    // Sorting the statement is only necessary when the API rows change.
+    // Collapsing a section or updating another dashboard state no longer
+    // repeats the full sort on every render.
+    const orderedRows = useMemo(() => (Array.isArray(rows) ? rows : [])
         .map((row, index) => ({ row, index }))
         .sort((a, b) => {
             const aOrder = Number(a.row?.display_order);
@@ -1643,7 +1780,7 @@ function StatementRowsRenderer({
             if (!aValid && bValid) return 1;
             return a.index - b.index;
         })
-        .map(({ row }) => row);
+        .map(({ row }) => row), [rows]);
 
     let previousSection = null;
 
@@ -1688,6 +1825,11 @@ function StatementRowsRenderer({
         </>
     );
 }
+// The statement table is large and its row data is stable between unrelated
+// dashboard updates. Skip rerendering the full table when only a toast, menu,
+// chart loading flag, or View All state changes.
+const MemoizedStatementRowsRenderer = memo(StatementRowsRenderer);
+
 /* ══════════════════════════════════════════════════════════════════
    VIEW ALL MODAL CONTENTS
 ══════════════════════════════════════════════════════════════════ */
@@ -2001,136 +2143,375 @@ function KPISummaryViewAll({ summary, currency, periodName, comparePeriodName })
 //   );
 // }
 
+
+function PLParentDivisionMoMViewAll({
+    currency = 'AED',
+    parentDivisionOptions = [],
+    yearOptions = [],
+    initialYear = '',
+    baseFilters = {},
+}) {
+    const divisions = (Array.isArray(parentDivisionOptions) ? parentDivisionOptions : [])
+        .map((option) => {
+            if (typeof option === 'string' || typeof option === 'number') {
+                return { value: String(option), label: String(option) };
+            }
+            return {
+                value: String(option?.value ?? option?.id ?? option?.parent_division_id ?? option?.parentDivisionId ?? ''),
+                label: String(option?.label ?? option?.name ?? option?.parent_division_name ?? option?.parentDivisionName ?? option?.title ?? ''),
+            };
+        })
+        .filter((item) => item.value);
+    const years = (Array.isArray(yearOptions) ? yearOptions : []).map(getYearValue).filter(Boolean);
+    const defaultDivision = divisions[0]?.value || '';
+    const defaultYear = String(initialYear || years[0] || new Date().getFullYear());
+    const [draftDivision, setDraftDivision] = useState(defaultDivision);
+    const [draftYear, setDraftYear] = useState(defaultYear);
+    const [appliedDivision, setAppliedDivision] = useState(defaultDivision);
+    const [appliedYear, setAppliedYear] = useState(defaultYear);
+    const [monthlyResponse, setMonthlyResponse] = useState({ months: [], rows: [] });
+    const [monthlyLoading, setMonthlyLoading] = useState(false);
+    const [monthlyError, setMonthlyError] = useState('');
+    const [reloadToken, setReloadToken] = useState(0);
+
+    useEffect(() => {
+        if (divisions.length && !divisions.some((item) => item.value === draftDivision)) {
+            setDraftDivision(defaultDivision);
+            setAppliedDivision(defaultDivision);
+        }
+    }, [parentDivisionOptions]);
+
+    useEffect(() => {
+        if (years.length && !years.includes(String(draftYear))) {
+            setDraftYear(defaultYear);
+            setAppliedYear(defaultYear);
+        }
+    }, [yearOptions, initialYear]);
+
+    // This component is mounted only while the Parent Division MoM tab is open.
+    // Therefore no monthly endpoint request is made while the tab is closed.
+    // Applied filters are the only request dependencies; editing draft controls
+    // does not issue a request until Apply is clicked.
+    useEffect(() => {
+        if (!appliedDivision || !appliedYear) {
+            setMonthlyResponse({ months: [], rows: [] });
+            setMonthlyError('Select a valid Parent Division and Year to load monthly P&L.');
+            setMonthlyLoading(false);
+            return undefined;
+        }
+
+        let cancelled = false;
+        setMonthlyLoading(true);
+        setMonthlyError('');
+
+        const requestFilters = {
+            ...baseFilters,
+            parentDivisionId: [appliedDivision],
+            year: [appliedYear],
+            currency,
+            reportingCurrency: currency,
+        };
+
+        // Keep the monthly request/cache identity limited to filters that this
+        // yearly endpoint actually uses. Statement Period / Compare With are
+        // intentionally removed by requestPLParentDivisionMonthly().
+        requestPLParentDivisionMonthly(requestFilters)
+            .then((response) => {
+                if (cancelled) return;
+
+                // Accept the endpoint's documented root object and common API
+                // envelopes without changing the backend's financial values.
+                let payload = response && typeof response === 'object' ? response : {};
+                for (let depth = 0; depth < 3; depth += 1) {
+                    if (Array.isArray(payload?.months) && Array.isArray(payload?.rows)) break;
+                    const nested = payload?.data ?? payload?.result ?? payload?.payload;
+                    if (!nested || typeof nested !== 'object' || nested === payload) break;
+                    payload = nested;
+                }
+
+                const months = Array.isArray(payload?.months) ? payload.months : [];
+                const rows = Array.isArray(payload?.rows) ? [...payload.rows] : [];
+                rows.sort((a, b) => Number(a?.display_order ?? 0) - Number(b?.display_order ?? 0));
+
+                if (!months.length || !rows.length) {
+                    console.warn('[P&L Parent Division MoM] Unexpected response shape:', response);
+                }
+                setMonthlyResponse({ ...payload, months, rows });
+            })
+            .catch((error) => {
+                if (cancelled) return;
+                setMonthlyResponse({ months: [], rows: [] });
+                setMonthlyError(error?.message || 'Unable to load Parent Division monthly P&L.');
+            })
+            .finally(() => {
+                if (!cancelled) setMonthlyLoading(false);
+            });
+
+        return () => { cancelled = true; };
+    }, [appliedDivision, appliedYear, currency, baseFilters?.legalGroupId, baseFilters?.legalEntityId, baseFilters?.subdivisionId, reloadToken]);
+
+    const resetFilters = () => {
+        setDraftDivision(defaultDivision);
+        setDraftYear(defaultYear);
+        setAppliedDivision(defaultDivision);
+        setAppliedYear(defaultYear);
+    };
+
+    const months = monthlyResponse.months || [];
+    const rows = monthlyResponse.rows || [];
+    const selectedDivisionLabel = divisions.find((item) => item.value === appliedDivision)?.label || appliedDivision || '—';
+    const actionStyle = { height: 34, padding: '0 18px', borderRadius: 7, fontSize: '0.74rem', fontWeight: 750, cursor: 'pointer', whiteSpace: 'nowrap' };
+    const headerStyle = { ...MTH, minWidth: 112, background: '#eef2f7', color: '#0b2e6f', fontWeight: 800, position: 'sticky', top: 0, zIndex: 2 };
+    const particularHeaderStyle = { ...headerStyle, ...MTH_L, minWidth: 240, width: 240, left: 0, position: 'sticky', zIndex: 5 };
+    const cellStyle = { ...MTD, minWidth: 112, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' };
+    const particularCellStyle = { ...MTD_L, minWidth: 240, width: 240, position: 'sticky', left: 0, zIndex: 1, whiteSpace: 'normal', background: '#fff' };
+    const formatActual = (value, type = '') => {
+        // Match the standard P&L statement: amounts use comma grouping and
+        // zero decimal places; percentage rows use exactly two decimals.
+        // Only unavailable values become an em dash; actual zero stays 0.
+        if (value === null || value === undefined || value === '') return '—';
+        const numeric = Number(value);
+        if (!Number.isFinite(numeric)) return String(value);
+        if (type === 'percentage' || type === 'percent') {
+            return `${numeric.toFixed(2)}%`;
+        }
+        return numeric.toLocaleString('en-US', {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 0,
+        });
+    };
+    const rowTypeKey = (row) => String(row?.row_type ?? row?.type ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
+    return (
+        <div style={{ padding: '14px 16px 22px' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'end', gap: 10, padding: '12px 14px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, marginBottom: 12 }}>
+                <FilterField label="Parent Division" style={{ flex: '1 1 240px', maxWidth: 360 }}>
+                    <select value={draftDivision} onChange={(event) => setDraftDivision(event.target.value)} style={selStyle}>
+                        {!divisions.length && <option value="">No Parent Divisions</option>}
+                        {divisions.map((item) => <option key={item.value} value={item.value}>{item.label || item.value}</option>)}
+                    </select>
+                </FilterField>
+                <FilterField label="Year" style={{ flex: '0 1 150px' }}>
+                    <select value={draftYear} onChange={(event) => setDraftYear(event.target.value)} style={selStyle}>
+                        {(years.length ? years : [defaultYear]).map((year) => <option key={year} value={year}>{year}</option>)}
+                    </select>
+                </FilterField>
+                <button type="button" disabled={!draftDivision || !draftYear || monthlyLoading} onClick={() => { setAppliedDivision(draftDivision); setAppliedYear(draftYear); }} style={{ ...actionStyle, background: C.primary, color: '#fff', border: `1px solid ${C.primary}`, opacity: !draftDivision || !draftYear || monthlyLoading ? 0.6 : 1 }}>Apply</button>
+                <button type="button" disabled={monthlyLoading} onClick={resetFilters} style={{ ...actionStyle, background: '#fff', color: C.navy, border: '1px solid #cbd5e1' }}>Reset</button>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', margin: '4px 0 10px' }}>
+                <div style={{ fontSize: '0.78rem', color: C.navy, fontWeight: 800 }}>P&amp;L by Parent Division — {selectedDivisionLabel}</div>
+                <div style={{ fontSize: '0.68rem', color: C.slate }}>Year: {appliedYear} · Amounts in {currency}</div>
+            </div>
+            {monthlyLoading ? (
+                <div style={{ padding: 20 }}><Skeleton h={34} /><div style={{ height: 8 }} /><Skeleton h={300} /></div>
+            ) : monthlyError ? (
+                <ErrorBanner message={monthlyError} onRetry={() => setReloadToken((value) => value + 1)} />
+            ) : !months.length || !rows.length ? (
+                <div style={{ padding: 28, textAlign: 'center', color: C.muted, fontSize: '0.78rem', border: '1px solid #e2e8f0', borderRadius: 8 }}>No monthly P&amp;L data available for the selected filters.</div>
+            ) : (
+                <>
+                    <style>{`
+                        .pl-parent-division-mom-scroll {
+                            overflow: auto;
+                            max-height: 68vh;
+                            border: 1px solid #e2e8f0;
+                            border-radius: 8px;
+                            scrollbar-width: auto;
+                            scrollbar-color: #4b5563 #e5e7eb;
+                        }
+                        .pl-parent-division-mom-scroll::-webkit-scrollbar {
+                            width: 12px;
+                            height: 12px;
+                        }
+                        .pl-parent-division-mom-scroll::-webkit-scrollbar-track {
+                            background: #e5e7eb;
+                            border-radius: 8px;
+                        }
+                        .pl-parent-division-mom-scroll::-webkit-scrollbar-thumb {
+                            background: #4b5563;
+                            border: 2px solid #e5e7eb;
+                            border-radius: 8px;
+                        }
+                        .pl-parent-division-mom-scroll::-webkit-scrollbar-thumb:hover {
+                            background: #374151;
+                        }
+                    `}</style>
+                    <div className="pl-parent-division-mom-scroll">
+                    <table style={{ borderCollapse: 'separate', borderSpacing: 0, minWidth: Math.max(240 + months.length * 132, 1000), width: '100%', fontSize: '0.72rem' }}>
+                        <thead><tr>
+                            <th style={particularHeaderStyle}>Particulars</th>
+                            {months.map((month, index) => <th key={month.period_name || index} style={headerStyle}>{month.period_name}</th>)}
+                        </tr></thead>
+                        <tbody>
+                            {rows.map((row, index) => {
+                                const section = row?.section ?? '';
+                                const previousSection = index > 0 ? (rows[index - 1]?.section ?? '') : null;
+                                const showSection = section && section !== previousSection;
+                                const type = rowTypeKey(row);
+                                const isSubtotal = /subtotal|total|summary/.test(type) || row?.is_subtotal === true;
+                                const isSectionRow = /section|header/.test(type);
+                                return (
+                                    <Fragment key={`${section}-${row?.display_order ?? index}-${row?.particulars ?? index}`}>
+                                        {showSection && !isSectionRow && (
+                                            <tr data-section-label={section}>
+                                                <td
+                                                    style={{
+                                                        ...particularCellStyle,
+                                                        position: 'sticky',
+                                                        left: 0,
+                                                        zIndex: 4,
+                                                        padding: '9px 12px',
+                                                        background: '#eaf0f7',
+                                                        color: '#0b2e6f',
+                                                        fontSize: '0.69rem',
+                                                        fontWeight: 800,
+                                                        letterSpacing: '.04em',
+                                                        borderBottom: '1px solid #dbe3ed',
+                                                        whiteSpace: 'nowrap',
+                                                    }}
+                                                >
+                                                    {section}
+                                                </td>
+                                                {months.map((month, monthIndex) => (
+                                                    <td key={`section-${section}-${month.period_name || monthIndex}`} style={{ ...cellStyle, background: '#eaf0f7', borderBottom: '1px solid #dbe3ed' }} />
+                                                ))}
+                                            </tr>
+                                        )}
+                                        {isSectionRow ? (
+                                            <tr data-section-label={section} data-row-type={type}>
+                                                <td
+                                                    style={{
+                                                        ...particularCellStyle,
+                                                        position: 'sticky',
+                                                        left: 0,
+                                                        zIndex: 4,
+                                                        padding: '9px 12px',
+                                                        background: '#eaf0f7',
+                                                        color: '#0b2e6f',
+                                                        fontSize: '0.69rem',
+                                                        fontWeight: 800,
+                                                        borderBottom: '1px solid #dbe3ed',
+                                                        whiteSpace: 'nowrap',
+                                                    }}
+                                                >
+                                                    {row?.particulars ?? section}
+                                                </td>
+                                                {months.map((month, monthIndex) => (
+                                                    <td key={`section-row-${row?.display_order ?? index}-${month.period_name || monthIndex}`} style={{ ...cellStyle, background: '#eaf0f7', borderBottom: '1px solid #dbe3ed' }} />
+                                                ))}
+                                            </tr>
+                                        ) : (
+                                            <tr data-section={section} data-row-type={type} data-is-subtotal={String(isSubtotal)} style={{ background: isSubtotal ? '#f8fafc' : '#fff' }}>
+                                                <td style={{ ...particularCellStyle, background: isSubtotal ? '#f1f5f9' : '#fff', fontWeight: isSubtotal ? 800 : 600, color: '#000000', borderBottom: '1px solid #f1f5f9' }}>{row?.particulars ?? '—'}</td>
+                                                {months.map((month, monthIndex) => {
+                                                    const actual = row?.values?.[month.period_name];
+                                                    return (
+                                                        <td
+                                                            key={`${month.period_name}-${monthIndex}`}
+                                                            style={{
+                                                                ...cellStyle,
+                                                                color: '#000000',
+                                                                fontWeight: isSubtotal || type === 'percentage' ? 750 : 500,
+                                                                background: isSubtotal ? '#f8fafc' : '#fff',
+                                                            }}
+                                                        >
+                                                            {formatActual(actual, type)}
+                                                        </td>
+                                                    );
+                                                })}
+                                            </tr>
+                                        )}
+                                    </Fragment>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                    </div>
+                </>
+            )}
+        </div>
+    );
+}
+
 function StatementViewAll({
     rows = [],
     currency = 'AED',
     periodName,
     comparePeriodName,
+    parentDivisionOptions = [],
+    yearOptions = [],
+    selectedYear = '',
+    filters,
+    setFilters,
+    filterOptions,
+    onApplyFilters,
+    onResetFilters,
+    loading = false,
+    onExport,
+    exporting = null,
 }) {
+    // Open on Parent Division MoM so its dedicated Parent Division/Year filter bar is immediately visible.
+    // The original Profit & Loss Statement tab retains its existing filter bar unchanged.
+    const [activeTab, setActiveTab] = useState('statement');
     const statementHeaderRef = useRef(null);
-
     const handleBodyScroll = useCallback((event) => {
         const scrollLeft = event.currentTarget.scrollLeft;
-        if (statementHeaderRef.current) {
-            statementHeaderRef.current.style.transform = `translateX(-${scrollLeft}px)`;
-        }
+        if (statementHeaderRef.current) statementHeaderRef.current.style.transform = `translateX(-${scrollLeft}px)`;
     }, []);
-
     const hasData = Array.isArray(rows) && rows.length > 0;
-
-    if (!hasData) {
-        return (
-            <div style={{ padding: 32, textAlign: 'center', color: C.muted, fontSize: '0.8rem' }}>
-                No data available
-            </div>
-        );
-    }
 
     return (
         <div style={{ width: '100%' }}>
-            <div
-                style={{
-                    position: 'sticky',
-                    top: 0,
-                    zIndex: 20,
-                    background: '#fff',
-                    overflow: 'hidden',
-                    borderBottom: '1px solid #e2e8f0',
-                }}
-            >
-                <div ref={statementHeaderRef} style={{ willChange: 'transform' }}>
-                    <table
-                        style={{
-                            width: '100%',
-                            minWidth: 1100,
-                            borderCollapse: 'collapse',
-                            tableLayout: 'fixed',
-                            fontSize: '0.74rem',
-                        }}
-                    >
-                        <StatementColGroup />
-                        <thead>
-                            <tr>
-                                <th style={{ ...MTH_L, width: '25%', minWidth: 250 }}>
-                                    Particulars
-                                </th>
-                                <th style={MTH}>
-                                    Actual PTD
-                                    <br />
-                                    <span style={{ fontWeight: 400, opacity: 0.75 }}>
-                                        {periodName || '—'}
-                                    </span>
-                                </th>
-                                <th style={MTH}>
-                                    Compare PTD
-                                    <br />
-                                    <span style={{ fontWeight: 400, opacity: 0.75 }}>
-                                        {comparePeriodName || '—'}
-                                    </span>
-                                </th>
-                                <th style={MTH}>
-                                    Target PTD
-                                    <br />
-                                    <span style={{ fontWeight: 400, opacity: 0.75 }}>
-                                        {comparePeriodName || '—'}
-                                    </span>
-                                </th>
-                                <th style={MTH}>
-                                    Var % Actual
-                                    <br />
-                                    <span style={{ fontWeight: 400, opacity: 0.75 }}>
-                                        vs Compare
-                                    </span>
-                                </th>
-                                <th style={MTH}>
-                                    Var % Actual
-                                    <br />
-                                    <span style={{ fontWeight: 400, opacity: 0.75 }}>
-                                        vs Target
-                                    </span>
-                                </th>
-                                <th style={MTH}>Actual YTD</th>
-                                <th style={MTH}>Target YTD</th>
-                                <th style={MTH}>
-                                    Var % YTD
-                                    <br />
-                                    <span style={{ fontWeight: 400, opacity: 0.75 }}>
-                                        vs Target
-                                    </span>
-                                </th>
-                            </tr>
-                        </thead>
-                    </table>
-                </div>
+            <div style={{ display: 'flex', gap: 4, padding: '12px 16px 0', borderBottom: '1px solid #e2e8f0', background: '#fff', overflowX: 'auto' }}>
+                {[
+                    ['statement', 'Profit & Loss Statement'],
+                    ['parent-division-mom', 'P&L by Parent Division (MoM basis)'],
+                ].map(([key, label]) => (
+                    <button key={key} type="button" onClick={() => setActiveTab(key)} style={{
+                        padding: '9px 14px', border: 'none', borderBottom: activeTab === key ? `3px solid ${C.primary}` : '3px solid transparent',
+                        background: activeTab === key ? '#eff6ff' : 'transparent', color: activeTab === key ? C.primary : C.slate,
+                        fontSize: '0.74rem', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', borderRadius: '7px 7px 0 0',
+                    }}>{label}</button>
+                ))}
             </div>
-
-            <div
-                onScroll={handleBodyScroll}
-                style={{ overflowX: 'auto' }}
-            >
-                <table
-                    style={{
-                        width: '100%',
-                        minWidth: 1100,
-                        borderCollapse: 'collapse',
-                        tableLayout: 'fixed',
-                        fontSize: '0.74rem',
-                    }}
-                >
-                    <StatementColGroup />
-                    <tbody>
-                        <StatementRowsRenderer
-                            rows={rows}
-                            currency={currency}
-                            tdStyles={MTD}
-                        />
-                    </tbody>
-                </table>
-            </div>
+            {activeTab === 'statement' && (
+                <ViewAllFilterBar filters={filters} setFilters={setFilters} filterOptions={filterOptions} showCompare onApply={onApplyFilters} onReset={onResetFilters} loading={loading} onExport={onExport} exporting={exporting} exportSection="statement" />
+            )}
+            {activeTab === 'parent-division-mom' ? (
+                <PLParentDivisionMoMViewAll currency={currency} parentDivisionOptions={parentDivisionOptions} yearOptions={yearOptions} initialYear={selectedYear} baseFilters={filters || {}} />
+            ) : !hasData ? (
+                <div style={{ padding: 32, textAlign: 'center', color: C.muted, fontSize: '0.8rem' }}>No data available</div>
+            ) : (
+                <>
+                    <div style={{ position: 'sticky', top: 0, zIndex: 20, background: '#fff', overflow: 'hidden', borderBottom: '1px solid #e2e8f0' }}>
+                        <div ref={statementHeaderRef} style={{ willChange: 'transform' }}>
+                            <table style={{ width: '100%', minWidth: 1100, borderCollapse: 'collapse', tableLayout: 'fixed', fontSize: '0.74rem' }}>
+                                <StatementColGroup />
+                                <thead><tr>
+                                    <th style={{ ...MTH_L, width: '25%', minWidth: 250 }}>Particulars</th>
+                                    <th style={MTH}>Actual PTD<br /><span style={{ fontWeight: 400, opacity: 0.75 }}>{periodName || '—'}</span></th>
+                                    <th style={MTH}>Compare PTD<br /><span style={{ fontWeight: 400, opacity: 0.75 }}>{comparePeriodName || '—'}</span></th>
+                                    <th style={MTH}>Target PTD<br /><span style={{ fontWeight: 400, opacity: 0.75 }}>{comparePeriodName || '—'}</span></th>
+                                    <th style={MTH}>Var % Actual<br /><span style={{ fontWeight: 400, opacity: 0.75 }}>vs Compare</span></th>
+                                    <th style={MTH}>Var % Actual<br /><span style={{ fontWeight: 400, opacity: 0.75 }}>vs Target</span></th>
+                                    <th style={MTH}>Actual YTD</th><th style={MTH}>Target YTD</th>
+                                    <th style={MTH}>Var % YTD<br /><span style={{ fontWeight: 400, opacity: 0.75 }}>vs Target</span></th>
+                                </tr></thead>
+                            </table>
+                        </div>
+                    </div>
+                    <div onScroll={handleBodyScroll} style={{ overflowX: 'auto' }}>
+                        <table style={{ width: '100%', minWidth: 1100, borderCollapse: 'collapse', tableLayout: 'fixed', fontSize: '0.74rem' }}>
+                            <StatementColGroup />
+                            <tbody><StatementRowsRenderer rows={rows} currency={currency} tdStyles={MTD} /></tbody>
+                        </table>
+                    </div>
+                </>
+            )}
         </div>
     );
 }
-
 /* =====================================================
       FOOTER DATE
    ===================================================== */
@@ -2229,8 +2610,9 @@ export default function PLAnalytics() {
     const [comparisonData, setComparisonData] = useState([]);
     const [expenseData, setExpenseData] = useState(null);
     const [statementData, setStatementData] = useState(null);
-    // Prevent a slower, stale statement request from overwriting the latest filter result.
-    const statementRequestSequence = useRef(0);
+    // Ignore responses from older filter selections so slow requests cannot
+    // overwrite the latest dashboard data.
+    const dashboardRequestSequence = useRef(0);
 
 
     /* ── Loading & Error ──────────────────────────────────────────── */
@@ -2342,24 +2724,28 @@ export default function PLAnalytics() {
 
 
 
-    const loadViewAllData = useCallback(async (nextFilters) => {
+    const loadViewAllData = useCallback(async (nextFilters, section = 'statement') => {
+        // Each View All modal displays one report section. Fetch only that
+        // section's endpoint instead of requesting all five datasets every time.
+        // This reduces unnecessary backend work without changing API contracts.
+        const requestBySection = {
+            kpi: { key: 'summary', request: requestPLSummary },
+            trend: { key: 'trend', request: requestPLTrend },
+            comparison: { key: 'comparison', request: requestPLComparison },
+            expense: { key: 'expenseBreakdown', request: requestPLExpenseBreakdown },
+            statement: { key: 'statement', request: requestPLStatement },
+        };
+        const selectedRequest = requestBySection[section] || requestBySection.statement;
+
         setViewAllLoading(true);
         try {
-            const [summaryResult, trendResult, comparisonResult, expenseResult, statementResult] = await Promise.all([
-                requestPLSummary(nextFilters),
-                requestPLTrend(nextFilters),
-                requestPLComparison(nextFilters),
-                requestPLExpenseBreakdown(nextFilters),
-                requestPLStatement(nextFilters),
-            ]);
-
-            setViewAllData({
-                summary: summaryResult || null,
-                trend: trendResult || [],
-                comparison: comparisonResult || [],
-                expenseBreakdown: expenseResult || null,
-                statement: statementResult || null,
-            });
+            const result = await selectedRequest.request(nextFilters);
+            setViewAllData(prev => ({
+                ...prev,
+                [selectedRequest.key]: result ?? (
+                    selectedRequest.key === 'trend' || selectedRequest.key === 'comparison' ? [] : null
+                ),
+            }));
         } catch (err) {
             showToast(err?.message || 'Failed to refresh View All data.', 'error');
         } finally {
@@ -2453,7 +2839,7 @@ export default function PLAnalytics() {
         setOpenModal(type);
 
         // Load modal data using the SAME initialized filters
-        loadViewAllData(initial);
+        loadViewAllData(initial, type);
 
     }, [
         appliedFilters,
@@ -2463,8 +2849,8 @@ export default function PLAnalytics() {
 
     const applyViewAllFilters = useCallback(() => {
         if (!viewAllFilters) return;
-        loadViewAllData(viewAllFilters);
-    }, [viewAllFilters, loadViewAllData]);
+        loadViewAllData(viewAllFilters, openModal);
+    }, [viewAllFilters, openModal, loadViewAllData]);
 
     const resetViewAllFilters = useCallback(() => {
         const reset = cloneViewAllFilters(appliedFilters, filterOptions);
@@ -2475,8 +2861,8 @@ export default function PLAnalytics() {
         reset.subdivisionId = [];
         setViewAllFilters(reset);
         setViewAllFilterOptions(buildViewAllOptions(filterOptions));
-        loadViewAllData(reset);
-    }, [appliedFilters, filterOptions, loadViewAllData]);
+        loadViewAllData(reset, openModal);
+    }, [appliedFilters, filterOptions, openModal, loadViewAllData]);
 
     /* Refresh dropdown options when the View All hierarchy/year changes.
        Only the modal's local state is updated; the main page is untouched. */
@@ -2720,82 +3106,77 @@ export default function PLAnalytics() {
         filters.legalGroupId?.join('|'),
         filters.legalEntityId?.join('|'),
         filters.parentDivisionId?.join('|'),
-        filters.subdivisionId?.join('|'),
         filters.year,
         filters.periodName,
     ]);
 
-    /* ── Fetch all data ───────────────────────────────────────────── */
+    /* ── Fetch dashboard data ─────────────────────────────────────── */
     const fetchAll = useCallback((f) => {
-        setLoading({ filters: false, summary: true, trend: true, comparison: true, expenseBreakdown: true, statement: true });
+        const requestId = ++dashboardRequestSequence.current;
+
+        // Preserve the independent filter-loading state. Dashboard data can
+        // load while cascading dropdown options continue refreshing in the
+        // background; do not mark those filters as ready prematurely.
+        setLoading(prev => ({
+            ...prev,
+            summary: true,
+            trend: true,
+            comparison: true,
+            expenseBreakdown: true,
+            statement: true,
+        }));
         setErrors({});
-        const guard = (key, promise) =>
-            promise
-                .catch(err => { setErrors(prev => ({ ...prev, [key]: err?.message || 'Failed to load data' })); return null; })
-                .finally(() => setLoading(prev => ({ ...prev, [key]: false })));
 
-        guard('summary', requestPLSummary(f)).then(d => {
-            if (d) {
-                setSummary(d);
-                setDataAsOf(
-                    d?.data_as_of ??
-                    d?.dataAsOf ??
-                    d?.as_of_date ??
-                    d?.report_date ??
-                    null
-                );
-            }
-        });
-        guard('trend', requestPLTrend(f)).then(d => { if (d) setTrendData(d); });
-        guard('comparison', requestPLComparison(f)).then(d => { if (d) setComparisonData(d); });
-        guard('expenseBreakdown', requestPLExpenseBreakdown(f)).then(d => { if (d) setExpenseData(d); });
-
-        const statementRequestId = ++statementRequestSequence.current;
-        requestPLStatement(f)
-            .then(d => {
-                if (statementRequestId !== statementRequestSequence.current || !d) return;
-
-                const rows = Array.isArray(d?.rows)
-                    ? d.rows
-                    : Array.isArray(d?.data)
-                        ? d.data
-                        : Array.isArray(d)
-                            ? d
-                            : [];
-
-                const revenueRow = rows.find(row =>
-                    String(row?.particulars ?? row?.label ?? '').trim().toLowerCase() ===
-                    'revenue from sale of goods & services'
-                );
-
-                console.log('[P&L Statement] latest response mapping:', {
-                    periodName: f?.periodName,
-                    comparePeriodName: f?.comparePeriodName,
-                    revenue: revenueRow ? {
-                        current_ptd: revenueRow.current_ptd,
-                        compare_ptd: revenueRow.compare_ptd,
-                        compare_period: revenueRow.compare_period,
-                        variance_pct_current_vs_compare: revenueRow.variance_pct_current_vs_compare,
-                        variance_pct: revenueRow.variance_pct,
-                        target_ptd: revenueRow.target_ptd,
-                    } : null,
-                });
-
-                setStatementData(d);
-            })
-            .catch(err => {
-                if (statementRequestId === statementRequestSequence.current) {
+        // Load the data needed for the first useful screen first. The
+        // comparison and expense endpoints are intentionally started after
+        // KPI + statement responses have settled. This prevents five heavy
+        // report queries from competing at the same moment on the backend,
+        // while keeping every existing endpoint and filter parameter intact.
+        const loadOne = async (key, request, onSuccess) => {
+            try {
+                const result = await request(f);
+                if (requestId !== dashboardRequestSequence.current) return;
+                if (result !== null && result !== undefined) onSuccess(result);
+            } catch (err) {
+                if (requestId === dashboardRequestSequence.current) {
                     setErrors(prev => ({
                         ...prev,
-                        statement: err?.message || 'Failed to load data',
+                        [key]: err?.message || 'Failed to load data',
                     }));
                 }
-            })
-            .finally(() => {
-                if (statementRequestId === statementRequestSequence.current) {
-                    setLoading(prev => ({ ...prev, statement: false }));
+            } finally {
+                if (requestId === dashboardRequestSequence.current) {
+                    setLoading(prev => ({ ...prev, [key]: false }));
                 }
-            });
+            }
+        };
+
+        const summaryTask = loadOne('summary', requestPLSummary, (data) => {
+            setSummary(data);
+            setDataAsOf(
+                data?.data_as_of ??
+                data?.dataAsOf ??
+                data?.as_of_date ??
+                data?.report_date ??
+                null
+            );
+        });
+
+        const statementTask = loadOne('statement', requestPLStatement, setStatementData);
+        const trendTask = loadOne('trend', requestPLTrend, setTrendData);
+
+        // Start secondary visualisations after the KPI and statement requests
+        // finish. Trend remains independent and does not block this handoff.
+        Promise.all([summaryTask, statementTask]).then(() => {
+            if (requestId !== dashboardRequestSequence.current) return;
+
+            loadOne('comparison', requestPLComparison, setComparisonData);
+            loadOne('expenseBreakdown', requestPLExpenseBreakdown, setExpenseData);
+        });
+
+        // Keep the function fire-and-forget to preserve the existing Apply,
+        // Reset and retry handler contracts.
+        void trendTask;
     }, []);
 
     // The initial period is populated asynchronously from filter-options.
@@ -2806,20 +3187,19 @@ export default function PLAnalytics() {
     useEffect(() => {
         if (
             !initialLoaded ||
-            loading.filters ||
             !appliedFilters.periodName ||
             initialDashboardFetchStarted.current
         ) {
             return;
         }
 
-        // Filter options and the initial compare period must both be ready
-        // before the first statement request is sent.
+        // Start the initial dashboard request as soon as the first valid
+        // backend period is applied. Child hierarchy options may still be
+        // refreshing independently and must not block the first useful view.
         initialDashboardFetchStarted.current = true;
         fetchAll(appliedFilters);
     }, [
         initialLoaded,
-        loading.filters,
         appliedFilters.periodName,
         appliedFilters.comparePeriodName,
         fetchAll,
@@ -2907,14 +3287,26 @@ export default function PLAnalytics() {
     const compareLbl = appliedFilters.comparePeriodName ? `vs ${appliedFilters.comparePeriodName}` : '';
     const periodLabel = appliedFilters.periodName || 'Actual';
     const showKpiInProgress = getPLPeriodInProgress(appliedFilters.periodName, appliedFilters.year);
+    const showViewAllInProgress = getPLPeriodInProgress(viewAllFilters?.periodName, viewAllFilters?.year);
+    const viewAllPeriodLabel = Array.isArray(viewAllFilters?.periodName)
+        ? viewAllFilters.periodName.join(', ')
+        : (viewAllFilters?.periodName || '');
     const compareLabel = appliedFilters.comparePeriodName || 'Compare';
     const priorLabel = 'Prior Year';
-    const expenseItems = expenseData?.items || (Array.isArray(expenseData?.data) ? expenseData.data : []);
-    const totalExpenses = expenseData?.total_expenses
-        ?? expenseItems.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+    // Memoize derived collections so unrelated state changes (menus, filters,
+    // modal state and individual API loading flags) do not repeatedly scan rows.
+    const expenseItems = useMemo(
+        () => expenseData?.items || (Array.isArray(expenseData?.data) ? expenseData.data : []),
+        [expenseData]
+    );
+    const totalExpenses = useMemo(
+        () => expenseData?.total_expenses
+            ?? expenseItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0),
+        [expenseData, expenseItems]
+    );
 
     /* ── KPI source rows / target mapping ───────────────────────────── */
-    const kpiStatementRows = getPLStatementRows(statementData);
+    const kpiStatementRows = useMemo(() => getPLStatementRows(statementData), [statementData]);
 
     const normalizeKpiLabel = (value) =>
         String(value ?? '')
@@ -3182,22 +3574,23 @@ export default function PLAnalytics() {
             align-items: center;
             justify-content: center;
             gap: 9px;
-            width: 100%;
+            width: min(408px, 100%);
+            min-height: 32px;
             box-sizing: border-box;
-            margin: 0 0 12px;
-            padding: 10px 16px;
-            border: 1px solid rgba(153, 27, 27, 0.3);
-            border-radius: 10px;
-            background: linear-gradient(110deg, #7f1d1d 0%, #dc2626 48%, #ef4444 100%);
+            margin: 14px auto 24px;
+            padding: 6px 16px;
+            border: 1px solid rgba(153, 27, 27, 0.34);
+            border-radius: 9px;
+            background: linear-gradient(105deg, #b91c1c 0%, #dc2626 52%, #b91c1c 100%);
             color: #fff;
-            font-size: 0.76rem;
+            font-size: 0.75rem;
             font-weight: 900;
-            letter-spacing: 0.11em;
-            line-height: 1.35;
+            letter-spacing: 0.105em;
+            line-height: 1.25;
             text-align: center;
             text-shadow: 0 1px 1px rgba(80, 0, 0, 0.24);
             animation: plKpiProgressBlink 1.25s ease-in-out infinite;
-            box-shadow: 0 4px 14px rgba(185, 28, 28, 0.2);
+            box-shadow: 0 4px 14px rgba(185, 28, 28, 0.3), 0 0 10px rgba(220, 38, 38, 0.14);
         }
         .pl-period-in-progress-dot {
             display: inline-block;
@@ -3284,12 +3677,16 @@ export default function PLAnalytics() {
                             exporting={viewAllExporting}
                             exportSection="kpi"
                         />
+                        {showViewAllInProgress && <PLInProgressBanner periodLabel={viewAllPeriodLabel} />}
                         {viewAllLoading ? <div style={{ padding: 24 }}><Skeleton h={220} /></div> : (
                             <KPISummaryViewAll
                                 summary={viewAllData.summary}
                                 currency={currency}
                                 periodName={(viewAllFilters.periodName || []).join(', ')}
                                 comparePeriodName={(viewAllFilters.comparePeriodName || []).join(', ')}
+                                parentDivisionOptions={viewAllFilterOptions?.parentDivisions || []}
+                                yearOptions={viewAllFilterOptions?.years || []}
+                                selectedYear={(viewAllFilters.year || [])[0] || ''}
                             />
                         )}
                     </ViewAllModal>
@@ -3307,6 +3704,7 @@ export default function PLAnalytics() {
                             exporting={viewAllExporting}
                             exportSection="trend"
                         />
+                        {showViewAllInProgress && <PLInProgressBanner periodLabel={viewAllPeriodLabel} />}
                         {viewAllLoading ? <div style={{ padding: 24 }}><Skeleton h={220} /></div> : <TrendViewAll data={viewAllData.trend} currency={currency} />}
                     </ViewAllModal>
 
@@ -3323,6 +3721,7 @@ export default function PLAnalytics() {
                             exporting={viewAllExporting}
                             exportSection="comparison"
                         />
+                        {showViewAllInProgress && <PLInProgressBanner periodLabel={viewAllPeriodLabel} />}
                         {viewAllLoading ? <div style={{ padding: 24 }}><Skeleton h={220} /></div> : (
                             <ComparisonViewAll
                                 data={viewAllData.comparison}
@@ -3350,6 +3749,7 @@ export default function PLAnalytics() {
                             exporting={viewAllExporting}
                             exportSection="expense"
                         />
+                        {showViewAllInProgress && <PLInProgressBanner periodLabel={viewAllPeriodLabel} />}
                         {viewAllLoading ? <div style={{ padding: 24 }}><Skeleton h={220} /></div> : (
                             <ExpenseViewAll
                                 data={viewAllData.expenseBreakdown}
@@ -3360,24 +3760,24 @@ export default function PLAnalytics() {
                     </ViewAllModal>
 
                     <ViewAllModal isOpen={openModal === 'statement'} onClose={closeModal} title="Profit & Loss Statement" subtitle={`Period: ${(viewAllFilters.periodName || []).join(', ') || 'All'} | Amounts in ${currency}`}>
-                        <ViewAllFilterBar
-                            filters={viewAllFilters}
-                            setFilters={setViewAllFilters}
-                            filterOptions={viewAllFilterOptions}
-                            showCompare
-                            onApply={applyViewAllFilters}
-                            onReset={resetViewAllFilters}
-                            loading={viewAllLoading}
-                            onExport={handleViewAllExport}
-                            exporting={viewAllExporting}
-                            exportSection="statement"
-                        />
+                        {showViewAllInProgress && <PLInProgressBanner periodLabel={viewAllPeriodLabel} />}
                         {viewAllLoading ? <div style={{ padding: 24 }}><Skeleton h={300} /></div> : (
                             <StatementViewAll
                                 rows={getPLStatementRows(viewAllData.statement)}
                                 currency={currency}
                                 periodName={(viewAllFilters.periodName || []).join(', ')}
                                 comparePeriodName={(viewAllFilters.comparePeriodName || []).join(', ')}
+                                parentDivisionOptions={viewAllFilterOptions?.parentDivisions || []}
+                                yearOptions={viewAllFilterOptions?.years || []}
+                                selectedYear={(viewAllFilters.year || [])[0] || ''}
+                                filters={viewAllFilters}
+                                setFilters={setViewAllFilters}
+                                filterOptions={viewAllFilterOptions}
+                                onApplyFilters={applyViewAllFilters}
+                                onResetFilters={resetViewAllFilters}
+                                loading={viewAllLoading}
+                                onExport={handleViewAllExport}
+                                exporting={viewAllExporting}
                             />
                         )}
                     </ViewAllModal>
@@ -3495,18 +3895,7 @@ export default function PLAnalytics() {
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
                     <span style={{ fontWeight: 700, fontSize: '0.82rem', color: C.navy }}>Key Performance Indicators</span>
                 </div>
-                {showKpiInProgress && (
-                    <div
-                        className="pl-period-in-progress-banner"
-                        role="status"
-                        aria-live="polite"
-                        aria-label={`P&L report for ${periodLabel} is in progress`}
-                    >
-                        <span className="pl-period-in-progress-dot" aria-hidden="true" />
-                        DATA ENTRY IS IN PROGRESS
-                        <span className="pl-period-in-progress-dot" aria-hidden="true" />
-                    </div>
-                )}
+                {showKpiInProgress && <PLInProgressBanner periodLabel={periodLabel} />}
                 <div style={{
                     display: 'grid',
                     gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
@@ -3735,7 +4124,7 @@ export default function PLAnalytics() {
                             <table style={{ width: '100%', minWidth: 1100, borderCollapse: 'collapse', tableLayout: 'fixed', fontSize: '0.74rem' }}>
                                 <StatementColGroup />
                                 <tbody>
-                                    <StatementRowsRenderer
+                                    <MemoizedStatementRowsRenderer
                                         rows={orderedStatementRows}
                                         currency={currency}
                                     />

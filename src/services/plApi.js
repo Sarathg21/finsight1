@@ -1597,3 +1597,52 @@ export async function fetchPLDirectCostDetailMonthly(
 
 
 
+
+/**
+ * GET /api/pl/parent-division-monthly
+ *
+ * Parent Division-wise Month-on-Month P&L data.
+ *
+ * Supported filters:
+ * - parentDivisionId
+ * - year
+ * - reportingCurrency / currency
+ * - legalGroupId
+ * - legalEntityId
+ * - subdivisionId
+ *
+ * Reuses existing JWT authentication, query parameter handling,
+ * request deduplication and error handling.
+ */
+export async function fetchPLParentDivisionMonthly(filters = {}) {
+  const builtParams = buildPLParams(filters);
+
+  // Endpoint expects reporting_currency, not currency.
+  const {
+    currency,
+    ...hierarchyParams
+  } = builtParams;
+
+  const reportingCurrency =
+    currency ??
+    filters.reportingCurrency ??
+    filters.currency;
+
+  const params = {
+    ...hierarchyParams,
+    ...(reportingCurrency &&
+      reportingCurrency !== 'All' &&
+      reportingCurrency !== 'all'
+      ? { reporting_currency: reportingCurrency }
+      : {}),
+  };
+
+  const response = await apiCall(
+    '/api/pl/parent-division-monthly',
+    params
+  );
+
+  // Preserve the complete API response:
+  // { parent_division_id, year, reporting_currency, months, rows }
+  return response;
+}

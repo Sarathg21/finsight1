@@ -1,4 +1,3 @@
-import { getApiBaseUrl } from '../utils/apiBase';
 
 
 import React, { useEffect, useState, } from "react";
@@ -3478,6 +3477,19 @@ Only the View All API is refreshed.
             activeOpexFilters?.period
         );
 
+    // Data-entry status follows the active reporting Period and Year filters.
+    // The banner component accepts arrays and option objects as well as scalars.
+    const selectedBannerPeriod = getOptionValue(
+        Array.isArray(activeOpexFilters?.period)
+            ? activeOpexFilters.period[0]
+            : activeOpexFilters?.period
+    ) || null;
+    const selectedBannerYear = getOptionValue(
+        Array.isArray(activeOpexFilters?.year)
+            ? activeOpexFilters.year[0]
+            : activeOpexFilters?.year
+    ) || null;
+
     /* =====================================================
        CURRENT MONTH PARTIAL — DERIVED FROM DATA AS OF
 
@@ -3775,6 +3787,9 @@ Only the View All API is refreshed.
                                 reportingCurrency={
                                     reportingCurrency
                                 }
+
+                                selectedPeriod={selectedBannerPeriod}
+                                selectedYear={selectedBannerYear}
                             />
                         </div>
 
@@ -3905,6 +3920,9 @@ Only the View All API is refreshed.
                                 periodName={
                                     periodDisplayValue
                                 }
+
+                                selectedPeriod={selectedBannerPeriod}
+                                selectedYear={selectedBannerYear}
 
                                 reportingCurrency={
                                     activeOpexFilters?.reporting_currency ||
@@ -4071,6 +4089,17 @@ Only the View All API is refreshed.
                 exporting={
                     exporting
                 }
+
+                selectedPeriod={
+                    (Object.keys(viewAllAppliedFilters).length > 0
+                        ? viewAllAppliedFilters
+                        : activeOpexFilters)?.period ?? selectedBannerPeriod
+                }
+                selectedYear={
+                    (Object.keys(viewAllAppliedFilters).length > 0
+                        ? viewAllAppliedFilters
+                        : activeOpexFilters)?.year ?? selectedBannerYear
+                }
             />
 
             {/* =====================================================
@@ -4097,6 +4126,9 @@ Only the View All API is refreshed.
                 }
 
                 filterOptions={filterOptions}
+
+                selectedPeriod={selectedBannerPeriod}
+                selectedYear={selectedBannerYear}
 
                 reportingCurrency={
                     viewAllAppliedFilters?.reporting_currency ||
