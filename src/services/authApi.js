@@ -258,3 +258,147 @@ export async function getCurrentUser(tokenOverride) {
 
 export const fetchAccessMe = getCurrentUser;
 
+/* ── Forgot Password ─────────────────────────────────────────────── */
+
+/**
+ * Trigger forgot password email.
+ * POST /api/auth/forgot-password with { email }
+ *
+ * @param {string} email - Registered user email address.
+ * @returns {Promise<{ message: string }>}
+ */
+export async function forgotPassword(email) {
+  const url = `${API_BASE}/api/auth/forgot-password`;
+  let res;
+  try {
+    res = await fetchWithTimeout(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: String(email || '').trim() }),
+    });
+  } catch {
+    throw {
+      status: 503,
+      message: 'Connection timed out. Please check your network and try again.',
+      isNetworkError: true,
+    };
+  }
+
+  const body = await res.json().catch(() => ({}));
+
+  if (!res.ok) {
+    let msg = 'Failed to process request. Please try again.';
+    if (typeof body?.detail === 'string' && body.detail.trim()) {
+      msg = body.detail;
+    } else if (Array.isArray(body?.detail) && body.detail.length > 0) {
+      msg = body.detail.map((d) => (typeof d === 'object' && d?.msg ? d.msg : String(d))).join(', ');
+    } else if (typeof body?.message === 'string' && body.message.trim()) {
+      msg = body.message;
+    }
+    throw {
+      status: res.status,
+      message: msg,
+    };
+  }
+
+  return body;
+}
+
+/* ── Validate Reset Token ────────────────────────────────────────── */
+
+/**
+ * Validate password reset token.
+ * POST /api/auth/validate-reset-token with { token }
+ *
+ * @param {string} token - Password reset token from reset link.
+ * @returns {Promise<{ valid: boolean, detail?: string }>}
+ */
+export async function validateResetToken(token) {
+  if (!token || typeof token !== 'string' || !token.trim()) {
+    return { valid: false, detail: 'Reset token is missing or empty.' };
+  }
+
+  const url = `${API_BASE}/api/auth/validate-reset-token`;
+  let res;
+  try {
+    res = await fetchWithTimeout(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: token.trim() }),
+    });
+  } catch {
+    return {
+      valid: false,
+      detail: 'Unable to verify reset link. Please check your connection and try again.',
+    };
+  }
+
+  const body = await res.json().catch(() => ({}));
+
+  if (!res.ok) {
+    return {
+      valid: false,
+      detail: typeof body?.detail === 'string' ? body.detail : 'This reset link is invalid or has expired.',
+    };
+  }
+
+  return {
+    valid: Boolean(body?.valid),
+    detail: body?.detail,
+    ...body,
+  };
+}
+
+/* ── Reset Password ──────────────────────────────────────────────── */
+
+/**
+ * Reset password using validated token and new credentials.
+ * POST /api/auth/reset-password with { token, new_password, confirm_password }
+ *
+ * @param {string} token - Valid reset token.
+ * @param {string} newPassword - New password (minimum 12 characters).
+ * @param {string} confirmPassword - Confirm password (must match new password).
+ * @returns {Promise<object>}
+ */
+export async function resetPassword(token, newPassword, confirmPassword) {
+  const url = `${API_BASE}/api/auth/reset-password`;
+  let res;
+  try {
+    res = await fetchWithTimeout(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        token: String(token || '').trim(),
+        new_password: newPassword,
+        confirm_password: confirmPassword,
+      }),
+    });
+  } catch {
+    throw {
+      status: 503,
+      message: 'Connection timed out while resetting password. Please try again.',
+      isNetworkError: true,
+    };
+  }
+
+  const body = await res.json().catch(() => ({}));
+
+  if (!res.ok) {
+    let msg = 'Failed to reset password. Please try again.';
+    if (typeof body?.detail === 'string' && body.detail.trim()) {
+      msg = body.detail;
+    } else if (Array.isArray(body?.detail) && body.detail.length > 0) {
+      msg = body.detail.map((d) => (typeof d === 'object' && d?.msg ? d.msg : String(d))).join(', ');
+    } else if (typeof body?.message === 'string' && body.message.trim()) {
+      msg = body.message;
+    }
+    throw {
+      status: res.status,
+      message: msg,
+    };
+  }
+
+  return body;
+}
+
+

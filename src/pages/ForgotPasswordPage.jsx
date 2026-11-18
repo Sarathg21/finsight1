@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Mail, ArrowLeft, Send, Shield } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { forgotPassword } from '../services/authApi';
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
@@ -10,12 +11,32 @@ export default function ForgotPasswordPage() {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (loading) return;
+
+    const trimmed = email.trim();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    if (!trimmed) {
+      setError('Please enter your email address.');
+      return;
+    }
+
+    if (!emailRegex.test(trimmed)) {
+      setError('Please enter a valid email address format.');
+      return;
+    }
+
     setError('');
     setLoading(true);
-    // Simulate API call delay
-    await new Promise(r => setTimeout(r, 900));
-    setLoading(false);
-    setSubmitted(true);
+
+    try {
+      await forgotPassword(trimmed);
+      setSubmitted(true);
+    } catch (err) {
+      setError(err?.message || 'Unable to process your request. Please try again.');
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -64,24 +85,39 @@ export default function ForgotPasswordPage() {
               padding: '12px 16px',
               fontSize: '0.8rem',
               color: 'var(--clr-text-muted)',
-              marginBottom: 28,
+              marginBottom: 24,
               lineHeight: 1.6,
             }}>
               <Shield size={12} style={{ display: 'inline', marginRight: 5, color: '#10b981' }} />
               Didn't receive the email? Check your spam folder or try again in a few minutes.
             </div>
 
-            <Link
-              to="/login"
-              id="back-to-login-success"
-              style={{
-                display: 'inline-flex', alignItems: 'center', gap: 6,
-                fontSize: '0.85rem', fontWeight: 600,
-                color: 'var(--clr-primary)', textDecoration: 'none',
-              }}
-            >
-              <ArrowLeft size={15} /> Back to Login
-            </Link>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center' }}>
+              <button
+                type="button"
+                id="try-another-email-btn"
+                onClick={() => { setSubmitted(false); setError(''); }}
+                style={{
+                  background: 'none', border: 'none', cursor: 'pointer',
+                  fontSize: '0.82rem', color: 'var(--clr-text-muted)',
+                  textDecoration: 'underline',
+                }}
+              >
+                Try another email
+              </button>
+
+              <Link
+                to="/login"
+                id="back-to-login-success"
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 6,
+                  fontSize: '0.85rem', fontWeight: 600,
+                  color: 'var(--clr-primary)', textDecoration: 'none',
+                }}
+              >
+                <ArrowLeft size={15} /> Back to Login
+              </Link>
+            </div>
           </div>
         ) : (
           /* ── Form State ── */
@@ -106,6 +142,7 @@ export default function ForgotPasswordPage() {
                     autoComplete="email"
                     autoFocus
                     style={{ paddingLeft: '40px' }}
+                    disabled={loading}
                   />
                   <Mail
                     size={15}

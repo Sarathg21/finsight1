@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Eye, EyeOff, Lock, CheckCircle, AlertTriangle, Shield } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { validateResetToken, resetPassword } from '../services/authApi';
 
 export default function ResetPasswordPage() {
   const [searchParams] = useSearchParams();
@@ -13,27 +14,58 @@ export default function ResetPasswordPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
-  const [tokenValid, setTokenValid] = useState(null); // null = checking, true = valid, false = invalid
+  const [tokenValid, setTokenValid] = useState(null); // null = validating, true = valid, false = invalid
+  const [tokenErrorMessage, setTokenErrorMessage] = useState('');
 
   useEffect(() => {
-    // Simulate token validation
-    const timer = setTimeout(() => {
-      // In production: validate token against backend
-      // For demo: treat missing token as invalid, any token as valid
-      setTokenValid(!!token);
-    }, 500);
-    return () => clearTimeout(timer);
+    let cancelled = false;
+
+    if (!token || !token.trim()) {
+      setTokenValid(false);
+      setTokenErrorMessage('No password reset token was provided. Please use the link sent to your email.');
+      return;
+    }
+
+    setTokenValid(null);
+    setTokenErrorMessage('');
+
+    validateResetToken(token)
+      .then((res) => {
+        if (cancelled) return;
+        if (res && res.valid === true) {
+          setTokenValid(true);
+        } else {
+          setTokenValid(false);
+          setTokenErrorMessage(
+            res?.detail || 'This password reset link is invalid, expired, or has already been used.'
+          );
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setTokenValid(false);
+        setTokenErrorMessage(
+          err?.message || 'Unable to validate the password reset link. Please check your connection and try again.'
+        );
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [token]);
 
   function getPasswordStrength(pwd) {
     if (!pwd) return null;
     let score = 0;
-    if (pwd.length >= 8) score++;
-    if (/[A-Z]/.test(pwd)) score++;
+    if (pwd.length >= 12) score++;
+    if (/[A-Z]/.test(pwd) && /[a-z]/.test(pwd)) score++;
     if (/[0-9]/.test(pwd)) score++;
     if (/[^A-Za-z0-9]/.test(pwd)) score++;
-    if (score <= 1) return { label: 'Weak', color: '#ef4444', width: '25%' };
-    if (score === 2) return { label: 'Fair', color: '#f59e0b', width: '50%' };
+
+    if (pwd.length < 12) {
+      return { label: 'Too short (min 12 characters)', color: '#ef4444', width: '25%' };
+    }
+    if (score <= 2) return { label: 'Fair', color: '#f59e0b', width: '50%' };
     if (score === 3) return { label: 'Good', color: '#3b82f6', width: '75%' };
     return { label: 'Strong', color: '#10b981', width: '100%' };
   }
@@ -42,22 +74,37 @@ export default function ResetPasswordPage() {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (loading) return;
+
     setError('');
 
-    if (newPassword.length < 8) {
-      setError('Password must be at least 8 characters long.');
+    if (!newPassword || newPassword.length < 12) {
+      setError('New password must contain at least 12 characters.');
       return;
     }
+
     if (newPassword !== confirmPassword) {
-      setError('Passwords do not match. Please try again.');
+      setError('New password and confirmation password do not match.');
       return;
     }
 
     setLoading(true);
-    // Simulate API call
-    await new Promise(r => setTimeout(r, 900));
-    setLoading(false);
-    setSuccess(true);
+
+    try {
+      await resetPassword(token, newPassword, confirmPassword);
+      setSuccess(true);
+    } catch (err) {
+      const errMsg = err?.message || 'Failed to reset password. Please try again.';
+      setError(errMsg);
+
+      // If backend reports token is invalid, expired, or used, switch to expired screen
+      if (/invalid|expired|already used/i.test(errMsg)) {
+        setTokenValid(false);
+        setTokenErrorMessage(errMsg);
+      }
+    } finally {
+      setLoading(false);
+    }
   }
 
   /* ── Token checking skeleton ── */
@@ -81,7 +128,7 @@ export default function ResetPasswordPage() {
   }
 
   /* ── Invalid / Expired token ── */
-  if (!tokenValid) {
+  if (tokenValid === false) {
     return (
       <div className="login-page">
         <div className="login-bg-glow login-bg-glow-1" />
@@ -106,13 +153,13 @@ export default function ResetPasswordPage() {
           </div>
 
           <h1 className="login-heading" style={{ textAlign: 'center', marginBottom: 10 }}>
-            Link Expired
+            Link Expired or Invalid
           </h1>
           <p style={{
             fontSize: '0.85rem', color: 'var(--clr-text-muted)',
             lineHeight: 1.65, marginBottom: 28,
           }}>
-            This password reset link is invalid or has expired. Reset links are valid for 15 minutes.
+            {tokenErrorMessage || 'This password reset link is invalid, expired, or has already been used. Password reset links are valid for a limited time.'}
           </p>
 
           <Link
@@ -220,7 +267,7 @@ export default function ResetPasswordPage() {
         </div>
 
         <h1 className="login-heading">Set New Password</h1>
-        <p className="login-sub">Create a secure new password for your account.</p>
+        <p className="login-sub">Create a secure new password for your account (minimum 12 characters).</p>
 
         <form onSubmit={handleSubmit}>
           {/* New Password */}
@@ -231,11 +278,12 @@ export default function ResetPasswordPage() {
                 id="new-password"
                 type={showNew ? 'text' : 'password'}
                 className="form-input"
-                placeholder="••••••••"
+                placeholder="••••••••••••"
                 value={newPassword}
                 onChange={e => { setNewPassword(e.target.value); setError(''); }}
                 required
                 autoFocus
+                disabled={loading}
                 style={{ paddingLeft: '40px', paddingRight: '42px' }}
               />
               <Lock size={15} style={{
@@ -272,7 +320,7 @@ export default function ResetPasswordPage() {
                   }} />
                 </div>
                 <span style={{ fontSize: '0.72rem', color: strength.color, fontWeight: 600, marginTop: 4, display: 'block' }}>
-                  {strength.label} password
+                  {strength.label}
                 </span>
               </div>
             )}
@@ -286,10 +334,11 @@ export default function ResetPasswordPage() {
                 id="confirm-password"
                 type={showConfirm ? 'text' : 'password'}
                 className="form-input"
-                placeholder="••••••••"
+                placeholder="••••••••••••"
                 value={confirmPassword}
                 onChange={e => { setConfirmPassword(e.target.value); setError(''); }}
                 required
+                disabled={loading}
                 style={{ paddingLeft: '40px', paddingRight: '42px' }}
               />
               <Lock size={15} style={{
