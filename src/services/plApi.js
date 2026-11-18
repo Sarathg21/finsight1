@@ -1329,11 +1329,6 @@ export async function fetchPLStatement(filters = {}) {
       Number(b.display_order)
   );
 
-  console.log(
-    '[fetchPLStatement] normalized rows:',
-    rows
-  );
-
   // ------------------------------------------------------------
   // Return flat structure.
   // ------------------------------------------------------------
