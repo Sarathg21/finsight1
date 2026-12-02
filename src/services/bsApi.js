@@ -787,3 +787,199 @@ export async function fetchBSReconciliation(filters = {}) {
   }));
 }
 
+
+/**
+ * Balance Sheet Month-on-Month: fetches /api/bs/summary for every period
+ * that belongs to the requested year in parallel and merges the results into
+ * a single MoM-ready structure.  NO backend change required.
+ *
+ * @param {object} filters
+ *   filters.year       - e.g. '2026'
+ *   filters.allPeriods - full period list from filterOptions (discovers months)
+ *   (all standard BS filters are forwarded to each per-month request)
+ *
+ * @returns {{
+ *   months:   string[],   // display labels e.g. ['Jan-26','Feb-26',...]
+ *   periods:  string[],   // period codes   e.g. ['2026-01','2026-02',...]
+ *   sections: Array<{
+ *     name:        string,
+ *     subSections: Array<{
+ *       name:     string,
+ *       accounts: Array<{ account_code, account_name, monthly: number[], momPct: (number|null)[] }>,
+ *       monthly:  number[],
+ *       momPct:   (number|null)[],
+ *     }>,
+ *     monthly: number[],
+ *     momPct:  (number|null)[],
+ *   }>,
+ * }}
+ */
+export async function fetchBSSummaryMoM(filters = {}) {
+  const year = String(filters.year || new Date().getFullYear());
+  const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const formatMoMPeriodLabel = (periodCode, existingName) => {
+    const m = String(periodCode || '').match(/^(\d{4})-(\d{2})$/);
+    if (m) {
+      const idx = parseInt(m[2], 10) - 1;
+      if (idx >= 0 && idx < 12) return `${shortMonths[idx]} ${m[1].slice(-2)}`;
+    }
+    if (existingName && !/^\d{4}-\d{2}$/.test(String(existingName))) {
+      return String(existingName).replace(/-/g, ' ');
+    }
+    return String(periodCode || existingName || '');
+  };
+
+  // 1. Determine which period codes belong to the requested year (months 01-12 only)
+  const allPeriods = (filters.allPeriods || []).map(p =>
+    typeof p === 'object'
+      ? { period: String(p.period || ''), period_name: formatMoMPeriodLabel(p.period, p.period_name) }
+      : { period: String(p), period_name: formatMoMPeriodLabel(p) }
+  );
+
+  const yearPeriods = allPeriods
+    .filter(p => {
+      if (!p.period) return false;
+      const [y, m] = p.period.split('-');
+      return y === year && m && Number(m) >= 1 && Number(m) <= 12;
+    })
+    .sort((a, b) => a.period.localeCompare(b.period));
+
+  if (yearPeriods.length === 0) {
+    return { months: [], periods: [], sections: [] };
+  }
+
+  // 2. Fetch all months in parallel (each is independently cached by apiCall)
+  const baseFilters = { ...filters };
+  delete baseFilters.year;
+  delete baseFilters.allPeriods;
+  delete baseFilters.period;
+  delete baseFilters.comparePeriod;
+
+  const results = await Promise.all(
+    yearPeriods.map(p =>
+      fetchBSSummary({ ...baseFilters, period: p.period })
+        .then(data => ({ period: p.period, period_name: p.period_name, data }))
+        .catch(() => ({ period: p.period, period_name: p.period_name, data: null }))
+    )
+  );
+
+  const months  = results.map(r => formatMoMPeriodLabel(r.period, r.period_name));
+  const periods = results.map(r => r.period);
+  const n       = results.length;
+
+  // 3. Collect union of all account entries seen across all months (preserve order)
+  // Match buildStatementData sign & grouping rules:
+  //   - SOURCES OF FUNDS (Liabilities & Equity) are credit-normal (stored negative in DB) -> negate to display positive
+  //   - Group by (section, sub_section, account_name) and merge multiple account_codes with ','
+  const accountOrder   = [];
+  const accountMeta    = new Map(); // key → { account_code, account_name, section, sub_section }
+  const accountByMonth = new Map(); // key → number[n]
+
+  for (let mi = 0; mi < n; mi++) {
+    const secs = results[mi].data?.sections ?? results[mi].data ?? [];
+    for (const sec of secs) {
+      const secName  = sec.name || 'UNCLASSIFIED';
+      const secUpper = String(secName).toUpperCase();
+      for (const subsec of (sec.sub_sections ?? [])) {
+        const subName  = subsec.name || subsec.sub_section || 'OTHER';
+        const subUpper = String(subName).toUpperCase();
+        const isCreditNormal =
+          secUpper.includes('SOURCES') ||
+          subUpper.includes('LIABILIT') ||
+          subUpper.includes('EQUITY');
+        const sign = isCreditNormal ? -1 : 1;
+
+        for (const acc of (subsec.accounts ?? [])) {
+          const accName = String(acc.account_name || acc.account_code || 'Unknown').trim();
+          const accCode = String(acc.account_code || '').trim();
+          const key = `${secName}::${subName}::${accName}`;
+
+          if (!accountMeta.has(key)) {
+            accountOrder.push(key);
+            accountMeta.set(key, {
+              account_code: accCode,
+              account_name: accName,
+              section:      secName,
+              sub_section:  subName,
+            });
+            accountByMonth.set(key, Array(n).fill(0));
+          } else if (accCode) {
+            const meta = accountMeta.get(key);
+            const existingCodes = meta.account_code ? meta.account_code.split(',') : [];
+            if (!existingCodes.includes(accCode)) {
+              meta.account_code = [...existingCodes, accCode].filter(Boolean).join(',');
+            }
+          }
+          accountByMonth.get(key)[mi] += sign * (Number(acc.balance_amount) || 0);
+        }
+      }
+    }
+  }
+
+  // Helper: MoM % array (null for first month or when prev === 0)
+  const momPctArr = vals =>
+    vals.map((v, i) => {
+      if (i === 0) return null;
+      const prev = vals[i - 1];
+      if (prev === 0) return null;
+      return Math.round(((v - prev) / Math.abs(prev)) * 1000) / 10;
+    });
+
+  // Helper: sum monthly values across a list of account keys
+  const sumMonthly = keys => {
+    const t = Array(n).fill(0);
+    for (const key of keys) {
+      const v = accountByMonth.get(key) || [];
+      for (let i = 0; i < n; i++) t[i] += v[i] || 0;
+    }
+    return t;
+  };
+
+  // 4. Re-group into section → sub_section → accounts (preserving first-seen order)
+  const sectionOrder = [];
+  const sectionMap   = new Map(); // name → { subOrder, subSections: Map<name, key[]> }
+
+  for (const key of accountOrder) {
+    const { section, sub_section } = accountMeta.get(key);
+    if (!sectionMap.has(section)) {
+      sectionOrder.push(section);
+      sectionMap.set(section, { subOrder: [], subSections: new Map() });
+    }
+    const se = sectionMap.get(section);
+    if (!se.subSections.has(sub_section)) {
+      se.subOrder.push(sub_section);
+      se.subSections.set(sub_section, []);
+    }
+    se.subSections.get(sub_section).push(key);
+  }
+
+  const sections = sectionOrder.map(sName => {
+    const { subOrder, subSections } = sectionMap.get(sName);
+    const allKeys    = subOrder.flatMap(ss => subSections.get(ss));
+    const secMonthly = sumMonthly(allKeys);
+
+    const subSectionsList = subOrder.map(ssName => {
+      const keys    = subSections.get(ssName);
+      const monthly = sumMonthly(keys);
+      return {
+        name: ssName,
+        accounts: keys.map(key => ({
+          ...accountMeta.get(key),
+          monthly:      accountByMonth.get(key),
+          momPct:       momPctArr(accountByMonth.get(key)),
+        })),
+        monthly,
+        momPct: momPctArr(monthly),
+      };
+    });
+
+    return {
+      name:        sName,
+      subSections: subSectionsList,
+      monthly:     secMonthly,
+      momPct:      momPctArr(secMonthly),
+    };
+  });
+
+  return { months, periods, sections };
+}

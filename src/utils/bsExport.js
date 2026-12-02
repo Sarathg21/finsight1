@@ -611,3 +611,125 @@ export function exportDrilldownToPDF(drilldownData, currency = 'AED', metadata =
   const safeAcc = account.replace(/[/\\?%*:|"<> ]/g, '_').slice(0, 25);
   doc.save(`Balance_Sheet_Drilldown_${safeAcc}_${curPeriod}.pdf`);
 }
+
+export function exportMoMToExcel(momData, currency = 'AED', metadata = {}) {
+  const { months = [], sections = [] } = momData || {};
+  if (!months.length || !sections.length) return;
+
+  const unit = metadata.unit || 'aed';
+  const divisor = unit === 'millions' ? 1_000_000 : unit === 'thousands' ? 1_000 : 1;
+  const currLabel = unit === 'millions' ? `${currency} (Millions)` : unit === 'thousands' ? `${currency} (Thousands)` : currency;
+  const scaleVal = v => {
+    const n = Number(v) || 0;
+    return divisor === 1 ? Math.round(n) : Number((n / divisor).toFixed(2));
+  };
+  const year = metadata.year || '';
+
+  const headerRow = ['Particulars / Account'];
+  months.forEach(m => {
+    headerRow.push(`${m} (${currLabel})`);
+    headerRow.push(`${m} MoM %`);
+  });
+
+  const wsData = [
+    ['FinSight — Balance Sheet Month-on-Month Statement'],
+    [`Year: ${year || 'All'} | Currency: ${currLabel} | Generated: ${new Date().toLocaleDateString()}`],
+    [],
+    headerRow,
+  ];
+
+  sections.forEach(sec => {
+    const secRow = [sec.name];
+    sec.monthly.forEach((v, i) => {
+      secRow.push(scaleVal(v));
+      secRow.push(sec.momPct?.[i] != null ? `${sec.momPct[i] > 0 ? '+' : ''}${sec.momPct[i]}%` : '—');
+    });
+    wsData.push(secRow);
+
+    (sec.subSections || []).forEach(sub => {
+      const subRow = [`  ${sub.name}`];
+      sub.monthly.forEach((v, i) => {
+        subRow.push(scaleVal(v));
+        subRow.push(sub.momPct?.[i] != null ? `${sub.momPct[i] > 0 ? '+' : ''}${sub.momPct[i]}%` : '—');
+      });
+      wsData.push(subRow);
+
+      (sub.accounts || []).forEach(acc => {
+        const accRow = [`    ${acc.account_name}`];
+        acc.monthly.forEach((v, i) => {
+          accRow.push(scaleVal(v));
+          accRow.push(acc.momPct?.[i] != null ? `${acc.momPct[i] > 0 ? '+' : ''}${acc.momPct[i]}%` : '—');
+        });
+        wsData.push(accRow);
+      });
+    });
+    wsData.push([]);
+  });
+
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet(wsData);
+  ws['!cols'] = [{ wch: 42 }, ...months.flatMap(() => [{ wch: 16 }, { wch: 10 }])];
+  XLSX.utils.book_append_sheet(wb, ws, 'BS_Month_on_Month');
+  XLSX.writeFile(wb, `Balance_Sheet_MoM_${year || 'Report'}_${currency}.xlsx`);
+}
+
+export function exportMoMToPDF(momData, currency = 'AED', metadata = {}) {
+  const { months = [], sections = [] } = momData || {};
+  if (!months.length || !sections.length) return;
+
+  const unit = metadata.unit || 'aed';
+  const divisor = unit === 'millions' ? 1_000_000 : unit === 'thousands' ? 1_000 : 1;
+  const currLabel = unit === 'millions' ? `${currency} (M)` : unit === 'thousands' ? `${currency} (K)` : currency;
+  const year = metadata.year || '';
+
+  const fmtCell = v => {
+    const n = Number(v) || 0;
+    if (n === 0) return '—';
+    const scaled = n / divisor;
+    return divisor === 1
+      ? Math.round(scaled).toLocaleString('en-US')
+      : scaled.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  };
+
+  const doc = new jsPDF({ orientation: 'landscape', format: 'a3' });
+  doc.setFontSize(13);
+  doc.text(`FinSight — Balance Sheet Month-on-Month (${year})`, 14, 15);
+  doc.setFontSize(8.5);
+  doc.text(`Currency: ${currLabel} | Months: ${months[0]} to ${months[months.length - 1]} | Generated: ${new Date().toLocaleDateString()}`, 14, 21);
+
+  const head = [['Account / Section', ...months]];
+  const body = [];
+
+  sections.forEach(sec => {
+    body.push([
+      { content: sec.name, styles: { fontStyle: 'bold', fillColor: [232, 238, 255], textColor: [30, 41, 59] } },
+      ...sec.monthly.map(v => ({ content: fmtCell(v), styles: { fontStyle: 'bold', halign: 'right', fillColor: [232, 238, 255] } })),
+    ]);
+
+    (sec.subSections || []).forEach(sub => {
+      body.push([
+        { content: `  ${sub.name}`, styles: { fontStyle: 'bold', fillColor: [248, 250, 252], textColor: [51, 65, 85] } },
+        ...sub.monthly.map(v => ({ content: fmtCell(v), styles: { fontStyle: 'bold', halign: 'right', fillColor: [248, 250, 252] } })),
+      ]);
+
+      (sub.accounts || []).forEach(acc => {
+        body.push([
+          { content: `    ${acc.account_name}`, styles: { textColor: [71, 85, 105] } },
+          ...acc.monthly.map(v => ({ content: fmtCell(v), styles: { halign: 'right' } })),
+        ]);
+      });
+    });
+  });
+
+  autoTable(doc, {
+    startY: 26,
+    head,
+    body,
+    theme: 'grid',
+    headStyles: { fillColor: [30, 58, 138], fontSize: 7.5 },
+    styles: { fontSize: 7, cellPadding: 2 },
+    columnStyles: { 0: { cellWidth: 65 } },
+  });
+
+  doc.save(`Balance_Sheet_MoM_${year || 'Report'}_${currency}.pdf`);
+}
