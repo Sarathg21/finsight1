@@ -34,6 +34,7 @@ import {
 } from '../services/salesRevenueApi';
 
 import { C, CHART_COLORS } from '../utils/theme';
+import { analyzeAuthorizedScope } from '../utils/authorizedScope';
 import ErrorBoundary from '../components/ErrorBoundary';
 import useFullscreen from '../hooks/useFullscreen';
 import FullscreenToggleButton from '../components/Common/FullscreenToggleButton';
@@ -2050,6 +2051,7 @@ export default function SalesRevenueReport() {
   const currentCurrency = appliedFilters.reportingCurrency || 'AED';
 
   const [userAccess, setUserAccess] = useState(null);
+  const [userAccessLoaded, setUserAccessLoaded] = useState(false);
   const [permissions, setPermissions] = useState([]);
 
   const normalizePermissions = (response) => {
@@ -2220,24 +2222,46 @@ export default function SalesRevenueReport() {
     }
   }, [navigate]);
 
+  const { user, loading: authLoading, hasExportRight } = useAuth();
+  const canExport = hasExportRight('SALES_REVENUE');
+
   /* ── Load Access and Permissions ────────────────────────────── */
   useEffect(() => {
+    let cancelled = false;
+    setUserAccessLoaded(false);
     fetchAccessMe()
       .then(data => {
+        if (cancelled) return;
         setUserAccess(data);
+        setUserAccessLoaded(true);
         if (data && data.role_code) {
-           return fetchRolePermissions(data.role_code).then(perms => setPermissions(normalizePermissions(perms))).catch(() => setPermissions([]));
+          return fetchRolePermissions(data.role_code)
+            .then(perms => { if (!cancelled) setPermissions(normalizePermissions(perms)); })
+            .catch(() => { if (!cancelled) setPermissions([]); });
         }
       })
-      .catch(err => console.warn('Failed to fetch user access:', err));
-  }, []);
-
-  const { hasExportRight } = useAuth();
-  const canExport = hasExportRight('SALES_REVENUE');
+      .catch(err => {
+        console.warn('Failed to fetch user access:', err);
+        if (!cancelled) {
+          setUserAccess(null);
+          setUserAccessLoaded(true);
+        }
+      });
+    return () => { cancelled = true; };
+  }, [user?.user_profile_id]);
 
   /* ── Load filter options (Cascading) ─────────────────────────── */
   const isFirstFilterLoad = useRef(true);
   const defaultLegalGroupId = useRef(null);
+  const [unfilteredCounts, setUnfilteredCounts] = useState(null);
+
+  const authorizedScope = useMemo(() => {
+    if (authLoading || !userAccessLoaded || !filtersReady) {
+      return { isRestricted: false, dimensions: [] };
+    }
+    const effectiveAccess = userAccess ?? user;
+    return analyzeAuthorizedScope(effectiveAccess, filterOptions, unfilteredCounts);
+  }, [authLoading, userAccessLoaded, filtersReady, userAccess, user, filterOptions, unfilteredCounts]);
   useEffect(() => {
     setLoading(prev => ({ ...prev, filters: true }));
     fetchFilterOptions({
@@ -2269,6 +2293,29 @@ export default function SalesRevenueReport() {
         const resolvedDefaultGroup = fjGroup || legalGroupsList[0] || null;
         if (resolvedDefaultGroup && resolvedDefaultGroup.id != null) {
           defaultLegalGroupId.current = [resolvedDefaultGroup.id];
+        }
+
+        const nextEntities = data.legal_entities || [];
+        const nextParentDivs = data.parent_divisions || [];
+        const nextSubDivs = data.subdivisions || [];
+        const isUnfilteredSelection =
+          (!filters.legalEntityId || (filters.legalEntityId.length === 1 && filters.legalEntityId[0] === 'All')) &&
+          (!filters.parentDivisionId || (filters.parentDivisionId.length === 1 && filters.parentDivisionId[0] === 'All')) &&
+          (!filters.subdivisionId || (filters.subdivisionId.length === 1 && filters.subdivisionId[0] === 'All')) &&
+          (!filters.salesman || filters.salesman === 'All');
+        if (isUnfilteredSelection) {
+          setUnfilteredCounts(prev => {
+            const base = prev || { legalEntities: 0, parentDivs: 0, subDivs: 0 };
+            const next = {
+              legalEntities: Math.max(base.legalEntities, nextEntities.length),
+              parentDivs: Math.max(base.parentDivs, nextParentDivs.length),
+              subDivs: Math.max(base.subDivs, nextSubDivs.length),
+            };
+            if (prev && next.legalEntities === prev.legalEntities && next.parentDivs === prev.parentDivs && next.subDivs === prev.subDivs) {
+              return prev;
+            }
+            return next;
+          });
         }
 
         setFilterOptions(prev => ({
@@ -3583,55 +3630,24 @@ export default function SalesRevenueReport() {
         )}
 
 
-        {/* ── Authorized Scope Banner (For Single-Scope Context) ── */}
-        {(() => {
-          const getScopeDisplayName = (opt) => {
-            if (!opt) return '—';
-            if (typeof opt === 'string' || typeof opt === 'number') return String(opt);
-            return opt.label || opt.name || opt.subdivision_name || opt.subdivision || opt.division_name || opt.parent_division || opt.entity_name || opt.legal_entity || String(opt.value ?? opt.id ?? '—');
-          };
-
-          const isSingleScope = filterOptions.legalEntities.length === 2 || filterOptions.parentDivs.length === 2 || filterOptions.subDivs.length === 2 || filterOptions.salesmen.length === 2;
-          if (!isSingleScope) return null;
-
-          return (
-            <div className="card" style={{ padding: '16px 20px', marginBottom: 16, backgroundColor: '#f8fafc', borderLeft: '4px solid #4f46e5' }}>
-              <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12 }}>
-                <svg style={{ marginRight: 8 }} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4f46e5" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
-                <span style={{ fontSize: '0.95rem', fontWeight: 700, color: '#1e293b' }}>Your Authorized Scope</span>
-                <span style={{ fontSize: '0.75rem', color: '#64748b', marginLeft: 'auto' }}>Data shown is restricted to your assigned access scope.</span>
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '24px' }}>
-                {filterOptions.legalEntities.length === 2 && (
-                  <div style={{ display: 'flex', flexDirection: 'column' }}>
-                    <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 4 }}>Legal Entity</span>
-                    <span style={{ fontSize: '0.9rem', fontWeight: 600, color: '#0f172a' }}>{getScopeDisplayName(filterOptions.legalEntities[1] || filterOptions.legalEntities[0])}</span>
-                  </div>
-                )}
-                {filterOptions.parentDivs.length === 2 && (
-                  <div style={{ display: 'flex', flexDirection: 'column' }}>
-                    <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 4 }}>Parent Division</span>
-                    <span style={{ fontSize: '0.9rem', fontWeight: 600, color: '#0f172a' }}>{getScopeDisplayName(filterOptions.parentDivs[1] || filterOptions.parentDivs[0])}</span>
-                  </div>
-                )}
-                {filterOptions.subDivs.length === 2 && (
-                  <div style={{ display: 'flex', flexDirection: 'column' }}>
-                    <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 4 }}>Sub-Division</span>
-                    <span style={{ fontSize: '0.9rem', fontWeight: 600, color: '#0f172a' }}>{getScopeDisplayName(filterOptions.subDivs[1] || filterOptions.subDivs[0])}</span>
-                  </div>
-                )}
-                {filterOptions.salesmen.length === 2 && (
-                  <div style={{ display: 'flex', flexDirection: 'column' }}>
-                    <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 4 }}>Salesperson</span>
-                    <span style={{ fontSize: '0.9rem', fontWeight: 600, color: '#0f172a' }}>
-                      {getScopeDisplayName(filterOptions.salesmen[1] || filterOptions.salesmen[0])}
-                    </span>
-                  </div>
-                )}
-              </div>
+        {/* ── Authorized Scope Banner (For Restricted Access Scope) ── */}
+        {authorizedScope.isRestricted && (
+          <div className="card" style={{ padding: '16px 20px', marginBottom: 16, backgroundColor: '#f8fafc', borderLeft: '4px solid #4f46e5' }}>
+            <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12 }}>
+              <svg style={{ marginRight: 8 }} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4f46e5" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+              <span style={{ fontSize: '0.95rem', fontWeight: 700, color: '#1e293b' }}>Your Authorized Scope</span>
+              <span style={{ fontSize: '0.75rem', color: '#64748b', marginLeft: 'auto' }}>Data shown is restricted to your assigned access scope.</span>
             </div>
-          );
-        })()}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '24px' }}>
+              {authorizedScope.dimensions.map((dim) => (
+                <div key={dim.key} style={{ display: 'flex', flexDirection: 'column' }}>
+                  <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: 4 }}>{dim.label}</span>
+                  <span style={{ fontSize: '0.9rem', fontWeight: 600, color: '#0f172a' }}>{dim.values.join(', ')}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* ── Filter Bar (Fully Visible & Aligned at 100% Zoom) ── */}
         <div className="card" style={{

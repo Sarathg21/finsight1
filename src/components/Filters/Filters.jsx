@@ -10,6 +10,11 @@ import { Search } from "lucide-react";
 import {
     getOpexFilterOptions,
 } from "../../api/opexApi";
+import {
+    buildPeriodDropdownMonths,
+    getLatestClosedPeriodInfo,
+    parsePeriodOption,
+} from "../../utils/periodUtils";
 
 /* =========================================================
    DEFAULT FILTERS
@@ -118,6 +123,28 @@ function getLatestPeriod(periods = []) {
     return getOptionValue(
         periods[periods.length - 1]
     );
+}
+
+function resolveDefaultYearAndPeriod(options = {}, enableYtdFullYear = false) {
+    const years = Array.isArray(options?.years) ? options.years : [];
+    const periods = Array.isArray(options?.periods) ? options.periods : [];
+    const firstYear = years.length ? String(getOptionValue(years[0])) : "";
+
+    if (enableYtdFullYear) {
+        const closedInfo = getLatestClosedPeriodInfo(options);
+        const resolvedYear = years.some((y) => String(getOptionValue(y)) === closedInfo.year)
+            ? closedInfo.year
+            : (firstYear || closedInfo.year);
+        return {
+            year: resolvedYear,
+            period: closedInfo.label,
+        };
+    }
+
+    return {
+        year: firstYear,
+        period: periods.length ? String(getLatestPeriod(periods)) : "",
+    };
 }
 
 /* =========================================================
@@ -2156,25 +2183,13 @@ export default function OpexFilters({
                 filterOptions
             );
 
-        const years =
-            normalized.years || [];
-
-        const periods =
-            normalized.periods || [];
-
-        const firstYear =
-            years.length
-                ? getOptionValue(
-                    years[0]
-                )
-                : "";
-
-        const latestPeriod =
-            periods.length
-                ? getLatestPeriod(
-                    periods
-                )
-                : "";
+        const {
+            year: firstYear,
+            period: latestPeriod,
+        } = resolveDefaultYearAndPeriod(
+            normalized,
+            enableYtdFullYear
+        );
 
         return {
             ...DEFAULT_FILTERS,
@@ -2221,6 +2236,9 @@ export default function OpexFilters({
         useRef(0);
 
     const defaultGroupInitializedRef =
+        useRef(false);
+
+    const userEditedPeriodRef =
         useRef(false);
 
     // Completed results stay inside this mounted filter instance so a
@@ -2325,6 +2343,7 @@ export default function OpexFilters({
                 stableFilterRequestKey(requestFilters);
             const requestId =
                 ++requestSequenceRef.current;
+        userEditedPeriodRef.current = false;
 
             const applyOptions = (normalized) => {
                 if (
@@ -2476,24 +2495,31 @@ export default function OpexFilters({
             const next = { ...previous };
             let changed = false;
 
-            if (!next.year && opexFilterOptions.years?.length) {
-                next.year = String(
-                    getOptionValue(opexFilterOptions.years[0])
-                );
+            const defaults = resolveDefaultYearAndPeriod(
+                opexFilterOptions,
+                enableYtdFullYear
+            );
+
+            const shouldSyncClosedPeriod =
+                enableYtdFullYear &&
+                !userEditedPeriodRef.current &&
+                Array.isArray(opexFilterOptions.periods) &&
+                opexFilterOptions.periods.length > 0;
+
+            if (defaults.year && (shouldSyncClosedPeriod ? next.year !== String(defaults.year) : !next.year)) {
+                next.year = String(defaults.year);
                 changed = true;
             }
 
             if (
-                (!Array.isArray(next.period) || next.period.length === 0) &&
-                opexFilterOptions.periods?.length
+                defaults.period &&
+                (enableYtdFullYear || opexFilterOptions.periods?.length) &&
+                (shouldSyncClosedPeriod
+                    ? (!Array.isArray(next.period) || next.period.length !== 1 || String(next.period[0]) !== String(defaults.period))
+                    : (!Array.isArray(next.period) || next.period.length === 0))
             ) {
-                const latestPeriod =
-                    getLatestPeriod(opexFilterOptions.periods);
-
-                if (latestPeriod) {
-                    next.period = [String(latestPeriod)];
-                    changed = true;
-                }
+                next.period = [String(defaults.period)];
+                changed = true;
             }
 
             if (!next.reporting_currency) {
@@ -2553,7 +2579,7 @@ export default function OpexFilters({
                 "legal_entities"
             );
         }
-    }, [opexFilterOptions]);
+    }, [opexFilterOptions, enableYtdFullYear]);
 
     /* =======================================================
        FILTER CHANGE
@@ -2572,6 +2598,24 @@ export default function OpexFilters({
             ...selectedFilters,
             [key]: value,
         };
+
+        if (key === "year" || key === "period") {
+            userEditedPeriodRef.current = true;
+        }
+
+        if (enableYtdFullYear && key === "year" && value) {
+            const curP = Array.isArray(nextFilters.period) ? nextFilters.period[nextFilters.period.length - 1] : nextFilters.period;
+            const pUpper = String(curP || "").trim().toUpperCase();
+            if (pUpper !== "YTD" && pUpper !== "FULL YEAR" && pUpper !== "FY") {
+                const yearMonths = buildPeriodDropdownMonths(opexFilterOptions?.periods || filterOptions?.periods || [], value);
+                const parsedCur = parsePeriodOption(curP, value);
+                const matched = parsedCur ? yearMonths.find((m) => m.value === parsedCur.monthValue) : null;
+                const targetMonth = matched || yearMonths[0];
+                if (targetMonth) {
+                    nextFilters.period = [targetMonth.label];
+                }
+            }
+        }
 
         const optionKeyMap = {
             legal_group:
@@ -2715,19 +2759,22 @@ export default function OpexFilters({
                 : filterOptions?.periods ||
                 [];
 
-        const firstYear =
-            years.length
-                ? getOptionValue(
-                    years[0]
-                )
-                : "";
+        const {
+            year: firstYear,
+            period: latestPeriod,
+        } = resolveDefaultYearAndYearReset();
 
-        const latestPeriod =
-            periods.length
-                ? getLatestPeriod(
-                    periods
-                )
-                : "";
+        function resolveDefaultYearAndYearReset() {
+            return resolveDefaultYearAndPeriod(
+                {
+                    ...opexFilterOptions,
+                    years,
+                    periods,
+                    data_as_of: opexFilterOptions.data_as_of || filterOptions?.data_as_of || null,
+                },
+                enableYtdFullYear
+            );
+        }
 
         const defaultGroupId = getDefaultLegalGroupId(
             opexFilterOptions,
@@ -3018,37 +3065,23 @@ export default function OpexFilters({
                 }
             >
                 {enableYtdFullYear ? (() => {
-                    /* Sales-Revenue-style native <select> dropdown */
-                    const yr = selectedFilters.year || "2026";
-                    const yr2 = String(yr).slice(-2);
-                    const MONTHS = [
-                        { value: "11", label: `Nov-${yr2}` },
-                        { value: "10", label: `Oct-${yr2}` },
-                        { value: "09", label: `Sep-${yr2}` },
-                        { value: "08", label: `Aug-${yr2}` },
-                        { value: "07", label: `Jul-${yr2}` },
-                        { value: "06", label: `Jun-${yr2}` },
-                        { value: "05", label: `May-${yr2}` },
-                        { value: "04", label: `Apr-${yr2}` },
-                        { value: "03", label: `Mar-${yr2}` },
-                        { value: "02", label: `Feb-${yr2}` },
-                        { value: "01", label: `Jan-${yr2}` },
-                    ];
+                    /* Native <select> dropdown dynamically built from backend periods (includes Dec when returned) */
+                    const yr = selectedFilters.year || getLatestClosedPeriodInfo(options).year;
+                    const MONTHS = buildPeriodDropdownMonths(options.periods, yr);
                     const currentVal = (() => {
                         const p = selectedFilters.period;
-                        if (!p || (Array.isArray(p) && p.length === 0)) return "10";
+                        const fallbackVal = MONTHS[0]?.value || "";
+                        if (!p || (Array.isArray(p) && p.length === 0)) return fallbackVal;
                         const raw = Array.isArray(p) ? p[p.length - 1] : p;
                         const s = typeof raw === "object" && raw !== null
                             ? (raw.period_name || raw.value || raw.name || raw.label || "")
                             : String(raw || "");
-                        if (s.toUpperCase() === "YTD") return "YTD";
-                        if (s.toUpperCase() === "FULL YEAR" || s.toUpperCase() === "FY") return "FY";
-                        const moMatch = s.match(/^(\d{2})/);
-                        if (moMatch) return moMatch[1];
-                        const MSHORT = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-                        const idx = MSHORT.findIndex(m => s.toLowerCase().startsWith(m.toLowerCase()));
-                        if (idx !== -1) return String(idx + 1).padStart(2, "0");
-                        return "10";
+                        const upper = s.trim().toUpperCase();
+                        if (upper === "YTD") return "YTD";
+                        if (upper === "FULL YEAR" || upper === "FY") return "FY";
+                        const parsed = parsePeriodOption(s, yr);
+                        if (parsed) return parsed.monthValue;
+                        return fallbackVal;
                     })();
                     return (
                         <select

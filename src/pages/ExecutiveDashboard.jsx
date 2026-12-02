@@ -22,8 +22,12 @@ import {
     exportExecTwcExcel,
     exportExecTwcPdf 
 } from '../api/executiveDashboardApi';
-
-const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+import {
+    getLatestClosedPeriodInfo,
+    getYtdAsOfDateForYear,
+    MONTHS_SHORT,
+    parsePeriodOption,
+} from '../utils/periodUtils';
 
 const fmtPeriod = (v) => {
     if (v === null || v === undefined) return '';
@@ -580,35 +584,7 @@ function ProfitabilityRegionChart({ data = [], currency = 'AED' }) {
     );
 }
 
-const resolveLatestDateFromFilterOptions = (options) => {
-    try {
-        const periods = options?.periods;
-        if (!Array.isArray(periods) || periods.length === 0) return '2026-11-30';
-        const lastItem = periods[periods.length - 1];
-        const pStr = (typeof lastItem === 'object' && lastItem !== null)
-            ? (lastItem.period_name || lastItem.value || lastItem.name || lastItem.label || '')
-            : String(lastItem || '');
-        if (!pStr) return '2026-11-30';
-        if (pStr.match(/^\d{4}-\d{2}-\d{2}$/)) return pStr;
-        const cleaned = pStr.trim();
-        const parts = cleaned.split(/[\s\-_/]+/);
-        let mIdx = MONTHS_SHORT.findIndex(m => parts[0] && parts[0].toLowerCase().startsWith(m.toLowerCase()));
-        let rawYr = parts[1];
-        if (mIdx === -1 && parts[1]) {
-            mIdx = MONTHS_SHORT.findIndex(m => parts[1].toLowerCase().startsWith(m.toLowerCase()));
-            rawYr = parts[0];
-        }
-        if (mIdx !== -1) {
-            let finalYr = rawYr ? (rawYr.length === 2 ? ('20' + rawYr) : rawYr) : '2026';
-            const moStr = String(mIdx + 1).padStart(2, '0');
-            const lastDay = new Date(parseInt(finalYr, 10), mIdx + 1, 0).getDate();
-            return finalYr + '-' + moStr + '-' + String(lastDay).padStart(2, '0');
-        }
-    } catch {
-        // fallback
-    }
-    return '2026-11-30';
-};
+const resolveLatestDateFromFilterOptions = (options) => getLatestClosedPeriodInfo(options).asOfDate;
 
 export default function ExecutiveDashboard() {
     const navigate = useNavigate();
@@ -621,15 +597,18 @@ export default function ExecutiveDashboard() {
     const [viewAll, setViewAll] = useState({ open: false, section: 'twc_viewall' });
 
     // ── Filter state ──
-    const [filters, setFilters] = useState({
-        as_of_date: '2026-11-30',
-        as_on_date: '2026-11-30',
-        period_type: 'PTD',
-        reporting_currency: 'AED',
-        legal_group_id: null,
-        legal_entity_id: null,
-        parent_division_id: null,
-        subdivision_id: null,
+    const [filters, setFilters] = useState(() => {
+        const initialDate = getLatestClosedPeriodInfo().asOfDate;
+        return {
+            as_of_date: initialDate,
+            as_on_date: initialDate,
+            period_type: 'PTD',
+            reporting_currency: 'AED',
+            legal_group_id: null,
+            legal_entity_id: null,
+            parent_division_id: null,
+            subdivision_id: null,
+        };
     });
     const [appliedFilters, setAppliedFilters] = useState({ ...filters });
     const [filterOptions, setFilterOptions] = useState({});
@@ -659,7 +638,7 @@ export default function ExecutiveDashboard() {
     }, []);
 
     const handleApplyFilters = (applied) => {
-        let dateVal = appliedFilters.as_of_date || resolveLatestDateFromFilterOptions(filterOptions) || '2026-11-30';
+        let dateVal = appliedFilters.as_of_date || resolveLatestDateFromFilterOptions(filterOptions);
         let periodTypeVal = 'PTD';
 
         if (applied && applied.period) {
@@ -670,11 +649,11 @@ export default function ExecutiveDashboard() {
 
             const pUpper = pStr.toUpperCase().trim();
             const periodArrStr = Array.isArray(applied.period) ? applied.period.join(' ').toUpperCase() : '';
-            const yr = applied?.year || (appliedFilters.as_of_date ? appliedFilters.as_of_date.slice(0, 4) : '2026');
+            const yr = applied?.year || (appliedFilters.as_of_date ? appliedFilters.as_of_date.slice(0, 4) : getLatestClosedPeriodInfo(filterOptions).year);
 
             if (pUpper === 'YTD' || pUpper.includes('YTD') || periodArrStr.includes('YTD')) {
                 periodTypeVal = 'YTD';
-                dateVal = `${yr}-11-30`;
+                dateVal = getYtdAsOfDateForYear(yr, filterOptions);
             } else if (pUpper === 'FULL YEAR' || pUpper === 'FY' || pUpper.includes('FULL YEAR') || periodArrStr.includes('FULL YEAR')) {
                 periodTypeVal = 'YTD';
                 dateVal = `${yr}-12-31`;
@@ -682,19 +661,11 @@ export default function ExecutiveDashboard() {
                 if (pStr.match(/^\d{4}-\d{2}-\d{2}$/)) {
                     dateVal = pStr;
                 } else {
-                    const cleaned = pStr.trim();
-                    const parts = cleaned.split(/[\s\-_/]+/);
-                    let mIdx = MONTHS_SHORT.findIndex(m => parts[0] && parts[0].toLowerCase().startsWith(m.toLowerCase()));
-                    let rawYr = parts[1];
-                    if (mIdx === -1 && parts[1]) {
-                        mIdx = MONTHS_SHORT.findIndex(m => parts[1].toLowerCase().startsWith(m.toLowerCase()));
-                        rawYr = parts[0];
-                    }
-                    if (mIdx !== -1) {
-                        let finalYr = applied?.year || (rawYr ? (rawYr.length === 2 ? `20${rawYr}` : rawYr) : yr);
-                        const moStr = String(mIdx + 1).padStart(2, '0');
-                        const lastDay = new Date(parseInt(finalYr, 10), mIdx + 1, 0).getDate();
-                        dateVal = `${finalYr}-${moStr}-${String(lastDay).padStart(2, '0')}`;
+                    const parsed = parsePeriodOption(pStr, yr);
+                    if (parsed) {
+                        const finalYr = applied?.year ? String(applied.year) : parsed.year;
+                        const lastDay = new Date(parseInt(finalYr, 10), parsed.monthNum, 0).getDate();
+                        dateVal = `${finalYr}-${parsed.monthValue}-${String(lastDay).padStart(2, '0')}`;
                     }
                 }
             }
@@ -736,7 +707,7 @@ export default function ExecutiveDashboard() {
     };
 
     const handleResetFilters = () => {
-        const defaultDate = resolveLatestDateFromFilterOptions(filterOptions) || '2026-11-30';
+        const defaultDate = resolveLatestDateFromFilterOptions(filterOptions);
         const defaultState = {
             as_of_date: defaultDate,
             as_on_date: defaultDate,
@@ -787,10 +758,15 @@ export default function ExecutiveDashboard() {
         if (!filterOptionsReady) return;
         const reqId = ++kpiReqIdRef.current;
         setKpiLoading(true);
-        setParentKpiReady(false); // Block KFP until Nov KPI arrives
+        setParentKpiReady(false); // Block KFP until current KPI arrives
         setKpiError(null);
+        // Clear previous period values so stale KPIs/MoM/targets never leak across period switches
+        setKpiData(null);
+        setPrevKpiData(null);
+        setKpiTargets({});
+        setPlStatementData(null);
 
-        const asOf = appliedFilters.as_of_date || appliedFilters.as_on_date || resolveLatestDateFromFilterOptions(filterOptions) || '2026-11-30';
+        const asOf = appliedFilters.as_of_date || appliedFilters.as_on_date || resolveLatestDateFromFilterOptions(filterOptions);
         const parts = asOf.split('-');
         const yr = parseInt(parts[0] || '2026', 10);
         const mo = parseInt(parts[1] || '9', 10);
