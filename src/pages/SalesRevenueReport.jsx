@@ -504,6 +504,25 @@ function DetailApiModal({
     return combined;
   }, [filters, localFiltersConfig, localFiltersState, dateFiltersConfig, dateFiltersState]);
 
+  const effectivePeriodLabel = useMemo(() => {
+    const formatModalDate = (iso) => {
+      if (!iso) return '';
+      const d = new Date(iso + 'T00:00:00');
+      if (isNaN(d)) return String(iso);
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      return `${dd}-${mm}-${d.getFullYear()}`;
+    };
+    const cfg = Array.isArray(dateFiltersConfig) ? dateFiltersConfig[0] : null;
+    if (cfg && activeFilters) {
+      const from = formatModalDate(activeFilters[cfg.fromKey]);
+      const to = formatModalDate(activeFilters[cfg.toKey]);
+      if (from && to) return `${from} to ${to}`;
+      if (from || to) return from || to;
+    }
+    return periodLabel;
+  }, [dateFiltersConfig, activeFilters, periodLabel]);
+
   useEffect(() => {
     if (!isOpen) return;
     setLoading(true);
@@ -642,9 +661,9 @@ function DetailApiModal({
             <h3 style={{ margin: 0, fontSize: '0.92rem', fontWeight: 800, color: C.navy }}>
               {title}
             </h3>
-            {periodLabel && (
+            {effectivePeriodLabel && (
               <div style={{ fontSize: '0.68rem', color: '#64748b', marginTop: 2, fontWeight: 500 }}>
-                Period: {periodLabel}
+                Period: {effectivePeriodLabel}
               </div>
             )}
           </div>

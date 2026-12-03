@@ -946,9 +946,14 @@ const [loading, setLoading] = useState(true);
         // If drilldown filter is present → always open Detailed Table (CFO requirement)
     // Only show chart summary tab when View All is opened with NO drilldown filters
     const hasDrilldown = dFilters && Object.keys(dFilters).length > 0;
+    const requestedTab = (arg1 && typeof arg1 === "object" && !Array.isArray(arg1))
+      ? (arg1.initialTab || arg1.activeTab || null)
+      : null;
+
     let initialTab = "details";
     if (!hasDrilldown) {
-      if (viewType === "aging") initialTab = "aging";
+      if (requestedTab) initialTab = requestedTab;
+      else if (viewType === "aging") initialTab = "aging";
       else if (viewType === "trend") initialTab = "trend";
       else if (viewType === "parentDivision") initialTab = "parentDivision";
       else if (viewType === "subdivision") initialTab = "subdivision";
@@ -5339,8 +5344,19 @@ const [loading, setLoading] = useState(true);
                 </button>
               </div>
             }
-            onViewAll={() => openInventoryViewAll({ viewType: "parentDivision", globalFilters: appliedFilters, drilldownFilters: {} })}
-            onExport={(type) => handleExport(type || "excel", "parent-divisions")}
+            onViewAll={() => openInventoryViewAll({
+              viewType: "parentDivision",
+              initialTab: parentDivViewMode === "mom" ? "momObsolete" : "parentDivision",
+              globalFilters: appliedFilters,
+              drilldownFilters: {}
+            })}
+            onExport={(type) => {
+              if (parentDivViewMode === "mom") {
+                handleExportMoM(type || "excel", false);
+              } else {
+                handleExport(type || "excel", "parent-divisions");
+              }
+            }}
           />
 
           {parentDivViewMode === "mom" ? (
@@ -6148,7 +6164,7 @@ const detailsSource = modalFilteredDetails || [];
                         disabled={isExporting}
                         onClick={() => {
                           if (modalActiveTab === "momObsolete" || modalActiveTab === "mom" || slowMovingViewMode === "mom") {
-                            handleExportMoM("excel", true);
+                            handleExportMoM("excel", viewAllSection !== "parentDivision");
                           } else if (modalActiveTab === "aging") {
                             handleExportAgingSummary("excel");
                           } else if (modalActiveTab === "slowMoving" || slowMovingViewMode === "stock") {
@@ -6182,7 +6198,7 @@ const detailsSource = modalFilteredDetails || [];
                         disabled={isExporting}
                         onClick={() => {
                           if (modalActiveTab === "momObsolete" || modalActiveTab === "mom" || slowMovingViewMode === "mom") {
-                            handleExportMoM("pdf", true);
+                            handleExportMoM("pdf", viewAllSection !== "parentDivision");
                           } else if (modalActiveTab === "aging") {
                             handleExportAgingSummary("pdf");
                           } else if (modalActiveTab === "slowMoving" || slowMovingViewMode === "stock") {
@@ -7702,7 +7718,9 @@ const detailsSource = modalFilteredDetails || [];
                               </tr>
                             </thead>
                             <tbody>
-                              {momRows.length === 0 ? (
+                              {viewAllLoading ? (
+                                <tr><td colSpan={1 + (allMonths.length * (showDio ? 2 : 1)) + 4} style={{ padding: 24, textAlign: "center", color: "#64748b" }}>Loading Month-on-Month inventory data...</td></tr>
+                              ) : momRows.length === 0 ? (
                                 <tr><td colSpan={1 + (allMonths.length * (showDio ? 2 : 1)) + 4} style={{ padding: 24, textAlign: "center", color: "#94a3b8" }}>No records found</td></tr>
                               ) : (
                                 momRows.map((row, idx) => (
