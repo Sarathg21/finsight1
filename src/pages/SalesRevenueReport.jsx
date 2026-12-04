@@ -2504,7 +2504,7 @@ export default function SalesRevenueReport() {
 
       // Generate a 12-month skeleton
       const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-      const yearStr = f.fromDate ? String(new Date(f.fromDate).getFullYear()).slice(-2) : String(new Date().getFullYear()).slice(-2);
+      const yearStr = f.fromDate && /^\d{4}/.test(f.fromDate) ? f.fromDate.slice(2, 4) : String(new Date().getFullYear()).slice(-2);
       const skeleton = months.map(m => ({
         period: `${m}-${yearStr}`,
         currentYear: null,
@@ -3746,8 +3746,41 @@ export default function SalesRevenueReport() {
 
 
           {(() => {
-            const currentSelectedYear = filters.fromDate ? filters.fromDate.split('-')[0] : '2026';
+            const now = new Date();
+            const curYearNum = now.getFullYear();
+            const curMonthNum = now.getMonth() + 1;
+            const curDayPad = String(now.getDate()).padStart(2, '0');
+            const curMonthPad = String(curMonthNum).padStart(2, '0');
+            const currentSelectedYear = filters.fromDate ? filters.fromDate.split('-')[0] : String(curYearNum);
+            const selectedYearNum = parseInt(currentSelectedYear, 10) || curYearNum;
             const yr2 = currentSelectedYear.slice(-2);
+
+            const isFY = Boolean(filters.fromDate && filters.toDate && filters.fromDate.endsWith('-01-01') && filters.toDate.endsWith('-12-31'));
+            const isYTD = Boolean(!isFY && filters.fromDate && filters.toDate && filters.fromDate.endsWith('-01-01') && !filters.toDate.endsWith('-01-31'));
+            const selectedMonthStr = filters.fromDate ? (filters.fromDate.split('-')[1] || curMonthPad) : curMonthPad;
+            const periodValue = isFY ? 'FY' : (isYTD ? 'YTD' : selectedMonthStr);
+
+            const topYear = Math.max(curYearNum, selectedYearNum, 2026);
+            const yearOptions = [];
+            for (let y = topYear; y >= 2024; y--) yearOptions.push(String(y));
+
+            const maxMonthForYear = selectedYearNum >= curYearNum
+              ? Math.max(curMonthNum, parseInt(selectedMonthStr, 10) || 1)
+              : 12;
+            const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            const monthOptions = [];
+            for (let m = Math.min(12, maxMonthForYear); m >= 1; m--) {
+              const code = String(m).padStart(2, '0');
+              monthOptions.push({ code, label: `${monthNames[m - 1]}-${yr2}` });
+            }
+
+            const ytdEndDateForYear = (yrStr) => {
+              const yNum = parseInt(yrStr, 10);
+              if (yNum === curYearNum) return `${yrStr}-${curMonthPad}-${curDayPad}`;
+              if (yNum < curYearNum) return `${yrStr}-12-31`;
+              return `${yrStr}-01-31`;
+            };
+
             return (
               <>
                 <FilterField label="Year">
@@ -3757,18 +3790,22 @@ export default function SalesRevenueReport() {
                     value={currentSelectedYear}
                     onChange={e => {
                       const yr = e.target.value;
-                      const mo = filters.fromDate ? (filters.fromDate.split('-')[1] || '11') : '11';
-                      const lastDay = new Date(parseInt(yr, 10), parseInt(mo, 10), 0).getDate();
-                      setFilters(prev => ({
-                        ...prev,
-                        fromDate: `${yr}-${mo}-01`,
-                        toDate: `${yr}-${mo}-${String(lastDay).padStart(2, '0')}`
-                      }));
+                      if (isFY) {
+                        setFilters(prev => ({ ...prev, fromDate: `${yr}-01-01`, toDate: `${yr}-12-31` }));
+                      } else if (isYTD) {
+                        setFilters(prev => ({ ...prev, fromDate: `${yr}-01-01`, toDate: ytdEndDateForYear(yr) }));
+                      } else {
+                        const mo = filters.fromDate ? (filters.fromDate.split('-')[1] || curMonthPad) : curMonthPad;
+                        const lastDay = new Date(parseInt(yr, 10), parseInt(mo, 10), 0).getDate();
+                        setFilters(prev => ({
+                          ...prev,
+                          fromDate: `${yr}-${mo}-01`,
+                          toDate: `${yr}-${mo}-${String(lastDay).padStart(2, '0')}`
+                        }));
+                      }
                     }}
                   >
-                    <option value="2026">2026</option>
-                    <option value="2025">2025</option>
-                    <option value="2024">2024</option>
+                    {yearOptions.map(y => <option key={y} value={y}>{y}</option>)}
                   </select>
                 </FilterField>
 
@@ -3776,12 +3813,12 @@ export default function SalesRevenueReport() {
                   <select
                     id="filter-period"
                     style={{ ...selStyle, width: 86, minWidth: 86, height: 32, padding: '0 16px 0 6px', fontSize: '0.78rem' }}
-                    value={filters.fromDate ? (filters.fromDate.endsWith('-01-01') && filters.toDate.endsWith('-12-31') ? 'FY' : (filters.fromDate.endsWith('-01-01') && !filters.toDate.endsWith('-01-31') ? 'YTD' : filters.fromDate.split('-')[1])) : '11'}
+                    value={periodValue}
                     onChange={e => {
                       const p = e.target.value;
-                      const yr = filters.fromDate ? filters.fromDate.split('-')[0] : '2026';
+                      const yr = filters.fromDate ? filters.fromDate.split('-')[0] : String(curYearNum);
                       if (p === 'YTD') {
-                        setFilters(prev => ({ ...prev, fromDate: `${yr}-01-01`, toDate: `${yr}-11-30` }));
+                        setFilters(prev => ({ ...prev, fromDate: `${yr}-01-01`, toDate: ytdEndDateForYear(yr) }));
                       } else if (p === 'FY') {
                         setFilters(prev => ({ ...prev, fromDate: `${yr}-01-01`, toDate: `${yr}-12-31` }));
                       } else {
@@ -3791,17 +3828,9 @@ export default function SalesRevenueReport() {
                       }
                     }}
                   >
-                    <option value="11">Nov-{yr2}</option>
-                    <option value="10">Oct-{yr2}</option>
-                    <option value="09">Sep-{yr2}</option>
-                    <option value="08">Aug-{yr2}</option>
-                    <option value="07">Jul-{yr2}</option>
-                    <option value="06">Jun-{yr2}</option>
-                    <option value="05">May-{yr2}</option>
-                    <option value="04">Apr-{yr2}</option>
-                    <option value="03">Mar-{yr2}</option>
-                    <option value="02">Feb-{yr2}</option>
-                    <option value="01">Jan-{yr2}</option>
+                    {monthOptions.map(opt => (
+                      <option key={opt.code} value={opt.code}>{opt.label}</option>
+                    ))}
                     <option value="YTD">YTD</option>
                     <option value="FY">Full Year</option>
                   </select>
@@ -5311,8 +5340,9 @@ export default function SalesRevenueReport() {
         fetchFn={async (f) => {
           let trendFilters = { ...f };
           if (trendFilters.toDate) {
-            const yr = new Date(trendFilters.toDate).getFullYear();
-            const mo = String(new Date(trendFilters.toDate).getMonth() + 1).padStart(2, '0');
+            const [toYrStr, toMoStr] = String(trendFilters.toDate).split('-');
+            const yr = parseInt(toYrStr, 10) || new Date(trendFilters.toDate).getFullYear();
+            const mo = (toMoStr && /^\d{2}$/.test(toMoStr)) ? toMoStr : String(new Date(trendFilters.toDate).getMonth() + 1).padStart(2, '0');
             // If fromDate matches the single month of toDate (e.g. 2026-10-01 to 2026-10-31),
             // or is absent, expand to 01-Jan of that year so the full trend from start of year loads
             if (!trendFilters.fromDate || trendFilters.fromDate === `${yr}-${mo}-01`) {
@@ -5335,7 +5365,7 @@ export default function SalesRevenueReport() {
         columnDefs={trendCols}
         filters={{
           ...appliedFilters,
-          fromDate: appliedFilters.toDate ? `${new Date(appliedFilters.toDate).getFullYear()}-01-01` : appliedFilters.fromDate
+          fromDate: appliedFilters.toDate && /^\d{4}/.test(String(appliedFilters.toDate)) ? `${String(appliedFilters.toDate).slice(0, 4)}-01-01` : appliedFilters.fromDate
         }}
         localFiltersConfig={[
           { key: 'legalGroupId',       label: 'Legal Group',      options: filterOptions.legalGroups },

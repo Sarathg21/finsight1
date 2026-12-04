@@ -1329,7 +1329,7 @@ export default function KeyFinancialParameters({
                         }}
                         style={filterSelectStyle}
                     >
-                        {['2026', '2025', '2024'].map(yr => (
+                        {Array.from(new Set([String(new Date().getFullYear()), String(selectedYear || ''), '2026', '2025', '2024'].filter(Boolean))).sort((a, b) => b.localeCompare(a)).map(yr => (
                             <option key={yr} value={yr}>{yr}</option>
                         ))}
                     </select>

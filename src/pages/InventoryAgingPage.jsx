@@ -805,7 +805,13 @@ const [loading, setLoading] = useState(true);
   const [momData, setMomData] = useState([]);
   const loadDataReqSeqRef = useRef(0);
   const [momLoading, setMomLoading] = useState(false);
-  const [momYear, setMomYear] = useState(2026);
+  const [momYear, setMomYear] = useState(() => new Date().getFullYear());
+  useEffect(() => {
+    if (appliedFilters.asOnDate && appliedFilters.asOnDate !== "All") {
+      const yr = parseInt(String(appliedFilters.asOnDate).slice(0, 4), 10);
+      if (yr >= 2020) setMomYear(yr);
+    }
+  }, [appliedFilters.asOnDate]);
   const [momCurrencyMode, setMomCurrencyMode] = useState("AED");
   const [agingCurrencyMode, setAgingCurrencyMode] = useState("AED");
 
@@ -6705,12 +6711,12 @@ const detailsSource = modalFilteredDetails || [];
                         {(modalActiveTab === "momObsolete" || modalActiveTab === "mom" || slowMovingViewMode === "mom") && (
                           <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
                             <span style={{ fontSize: "0.72rem", color: "#64748b", fontWeight: 600 }}>Year</span>
-                            <input
+                            <select
                               value={momYear}
-                              readOnly
+                              onChange={e => setMomYear(Number(e.target.value))}
                               style={{
                                 height: 28,
-                                width: 55,
+                                width: 68,
                                 border: "1px solid #d5ddeb",
                                 borderRadius: 5,
                                 background: "#fff",
@@ -6719,8 +6725,13 @@ const detailsSource = modalFilteredDetails || [];
                                 fontSize: "0.74rem",
                                 fontWeight: 700,
                                 textAlign: "center",
+                                cursor: "pointer",
                               }}
-                            />
+                            >
+                              {Array.from(new Set([new Date().getFullYear(), momYear, 2026, 2025, 2024].filter(Boolean))).sort((a, b) => b - a).map(yr => (
+                                <option key={yr} value={yr}>{yr}</option>
+                              ))}
+                            </select>
                           </div>
                         )}
                         <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
@@ -7746,7 +7757,8 @@ const detailsSource = modalFilteredDetails || [];
                                             if (!row.monthlyVals[m]) return;
                                             e.stopPropagation();
                                             const monthIdx = allMonths.indexOf(m);
-                                            const targetDate = new Date(momYear, monthIdx + 1, 0).toISOString().split('T')[0];
+                                            const lastDay = new Date(momYear, monthIdx + 1, 0).getDate();
+                                            const targetDate = `${momYear}-${String(monthIdx + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
                                             setViewAllDetailFilters(prev => ({ 
                                               ...prev, 
                                               drilldown_parent_division_id: row.divId || row.name, 
