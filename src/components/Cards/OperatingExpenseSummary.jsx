@@ -1896,10 +1896,10 @@ export default function OperatingExpenseSummary({
                         background: "#F8FAFC",
                     }}
                 >
-                    {/* Row 1 — Actual PTD, Actual YTD, Variance PTD,
-        Variance PTD %, Actual OPEX Ratio YTD */}
+                    {/* Row 1 — Actual MTD, Actual YTD, Variance MTD,
+        Variance MTD %, Actual OPEX Ratio YTD */}
                     <OpexKpiCard
-                        title="Actual PTD"
+                        title="Actual MTD"
                         value={kpiData.actualPTD}
                         Icon={LineChart}
                         iconColor="#2563EB"
@@ -1927,7 +1927,7 @@ export default function OperatingExpenseSummary({
                     />
 
                     <OpexKpiCard
-                        title="Variance PTD"
+                        title="Variance MTD"
                         value={kpiData.variancePTD}
                         Icon={TrendingUp}
                         iconColor="#F97316"
@@ -1941,7 +1941,7 @@ export default function OperatingExpenseSummary({
                     />
 
                     <OpexKpiCard
-                        title="Variance PTD %"
+                        title="Variance MTD %"
                         value={kpiData.variancePTDPercent}
                         Icon={Percent}
                         iconColor="#DB2777"
@@ -1972,10 +1972,10 @@ export default function OperatingExpenseSummary({
 
                     {/* Target-only cards: intentionally hide the lower Target/Variance strip
         and the custom hover tooltip on these three cards only. */}
-                    {/* Row 2 — Target PTD, Target YTD, Variance YTD,
+                    {/* Row 2 — Target MTD, Target YTD, Variance YTD,
         Variance YTD %, Target OPEX Ratio YTD */}
                     <OpexKpiCard
-                        title="Target PTD"
+                        title="Target MTD"
                         value={kpiData.targetPTD}
                         Icon={Target}
                         iconColor="#16A34A"

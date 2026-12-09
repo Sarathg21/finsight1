@@ -1338,7 +1338,7 @@ const ActualVsTargetKpiCards = ({
             <div className="finsight-kpi-card finsight-kpi-card-actual">
                 <div className="finsight-kpi-card-label">
                     <span className="finsight-kpi-card-dot finsight-kpi-card-dot-actual" />
-                    <span>Total Actual PTD</span>
+                    <span>Total Actual MTD</span>
                 </div>
 
                 <div className="finsight-kpi-card-value">
@@ -1353,7 +1353,7 @@ const ActualVsTargetKpiCards = ({
             <div className="finsight-kpi-card finsight-kpi-card-target">
                 <div className="finsight-kpi-card-label">
                     <span className="finsight-kpi-card-dot finsight-kpi-card-dot-target" />
-                    <span>Total Target PTD</span>
+                    <span>Total Target MTD</span>
                 </div>
 
                 <div className="finsight-kpi-card-value">
@@ -1475,7 +1475,7 @@ const ActualVsTargetTable = ({
 
 
     /* =======================================================
-       TOTAL VARIANCE PTD
+       TOTAL VARIANCE MTD
     ======================================================= */
 
     const varianceValuesExist =
@@ -1546,19 +1546,19 @@ const ActualVsTargetTable = ({
                         </th>
 
                         <th className="text-right">
-                            Actual PTD ({getViewUnitLabel(unit)})
+                            Actual MTD ({getViewUnitLabel(unit)})
                         </th>
 
                         <th className="text-right">
-                            Target PTD ({getViewUnitLabel(unit)})
+                            Target MTD ({getViewUnitLabel(unit)})
                         </th>
 
                         <th className="text-right">
-                            Variance PTD ({getViewUnitLabel(unit)})
+                            Variance MTD ({getViewUnitLabel(unit)})
                         </th>
 
                         <th className="text-right">
-                            Variance PTD %
+                            Variance MTD %
                         </th>
 
                     </tr>
@@ -1606,7 +1606,7 @@ const ActualVsTargetTable = ({
 
 
                             /* =================================================
-                               NEW: VARIANCE PTD
+                               NEW: VARIANCE MTD
                             ================================================= */
 
                             const variance =
@@ -1616,7 +1616,7 @@ const ActualVsTargetTable = ({
 
 
                             /* =================================================
-                               NEW: VARIANCE PTD %
+                               NEW: VARIANCE MTD %
                             ================================================= */
 
                             const variancePct =
@@ -1662,7 +1662,7 @@ const ActualVsTargetTable = ({
 
 
                                     {/* =================================================
-                     NEW: VARIANCE PTD COLUMN
+                     NEW: VARIANCE MTD COLUMN
                   ================================================= */}
 
                                     <td
@@ -1678,7 +1678,7 @@ const ActualVsTargetTable = ({
 
 
                                     {/* =================================================
-                     NEW: VARIANCE PTD % COLUMN
+                     NEW: VARIANCE MTD % COLUMN
                   ================================================= */}
 
                                     <td
@@ -1731,7 +1731,7 @@ const ActualVsTargetTable = ({
 
 
                         {/* =================================================
-               NEW: TOTAL VARIANCE PTD
+               NEW: TOTAL VARIANCE MTD
             ================================================= */}
 
                         <td
@@ -1747,7 +1747,7 @@ const ActualVsTargetTable = ({
 
 
                         {/* =================================================
-               NEW: TOTAL VARIANCE PTD %
+               NEW: TOTAL VARIANCE MTD %
             ================================================= */}
 
                         <td
@@ -2912,10 +2912,10 @@ export default function OperatingAnalysisViewAllModal({
 
             headers = [
                 "Expense Category",
-                `Actual PTD (${currency})`,
-                `Target PTD (${currency})`,
-                `Variance PTD (${currency})`,
-                "Variance PTD %",
+                `Actual MTD (${currency})`,
+                `Target MTD (${currency})`,
+                `Variance MTD (${currency})`,
+                "Variance MTD %",
             ];
 
 
@@ -3458,10 +3458,10 @@ export default function OperatingAnalysisViewAllModal({
             if (isActualVsTarget) {
                 headers = [
                     "Expense Category",
-                    `Actual PTD (${currency})`,
-                    `Target PTD (${currency})`,
-                    `Variance PTD (${currency})`,
-                    "Variance PTD %",
+                    `Actual MTD (${currency})`,
+                    `Target MTD (${currency})`,
+                    `Variance MTD (${currency})`,
+                    "Variance MTD %",
                 ];
 
 

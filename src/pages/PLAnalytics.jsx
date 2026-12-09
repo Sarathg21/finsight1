@@ -1551,7 +1551,7 @@ function PLRow({
 
     /*
      * CFO revised statement contract:
-     * - Amount rows use the backend PTD/YTD values.
+     * - Amount rows use the backend MTD/YTD values.
      * - Percentage rows use the backend percentage values directly.
      * - No percentage is recalculated in the frontend.
      */
@@ -1734,7 +1734,7 @@ function PLRow({
                 {label}
             </td>
 
-            {/* Current PTD */}
+            {/* Current MTD */}
             <td
                 style={{
                     ...TDx,
@@ -1745,7 +1745,7 @@ function PLRow({
                 {isPercentage ? formatPercentage(currentPTD) : formatAmount(currentPTD)}
             </td>
 
-            {/* Compare PTD */}
+            {/* Compare MTD */}
             <td
                 style={{
                     ...TDx,
@@ -1755,7 +1755,7 @@ function PLRow({
                 {isPercentage ? formatPercentage(comparePTD) : formatAmount(comparePTD)}
             </td>
 
-            {/* Target PTD */}
+            {/* Target MTD */}
             <td
                 style={{
                     ...TDx,
@@ -1765,7 +1765,7 @@ function PLRow({
                 {isPercentage ? formatPercentage(targetPTD) : formatAmount(targetPTD)}
             </td>
 
-            {/* Backend PTD variance percentages, including percentage rows. */}
+            {/* Backend MTD variance percentages, including percentage rows. */}
             <td
                 style={{
                     ...TDx,
@@ -2562,9 +2562,9 @@ function StatementViewAll({
                                 <StatementColGroup />
                                 <thead><tr>
                                     <th style={{ ...MTH_L, width: '25%', minWidth: 250 }}>Particulars</th>
-                                    <th style={MTH}>Actual PTD<br /><span style={{ fontWeight: 400, opacity: 0.75 }}>{periodName || '—'}</span></th>
-                                    <th style={MTH}>Compare PTD<br /><span style={{ fontWeight: 400, opacity: 0.75 }}>{comparePeriodName || '—'}</span></th>
-                                    <th style={MTH}>Target PTD<br /><span style={{ fontWeight: 400, opacity: 0.75 }}>{periodName || '—'}</span></th>
+                                    <th style={MTH}>Actual MTD<br /><span style={{ fontWeight: 400, opacity: 0.75 }}>{periodName || '—'}</span></th>
+                                    <th style={MTH}>Compare MTD<br /><span style={{ fontWeight: 400, opacity: 0.75 }}>{comparePeriodName || '—'}</span></th>
+                                    <th style={MTH}>Target MTD<br /><span style={{ fontWeight: 400, opacity: 0.75 }}>{periodName || '—'}</span></th>
                                     <th style={MTH}>Var % Actual<br /><span style={{ fontWeight: 400, opacity: 0.75 }}>vs Compare</span></th>
                                     <th style={MTH}>Var % Actual<br /><span style={{ fontWeight: 400, opacity: 0.75 }}>vs Target</span></th>
                                     <th style={MTH}>Actual YTD</th><th style={MTH}>Target YTD</th>
@@ -3500,7 +3500,7 @@ export default function PLAnalytics() {
         // Row 1 — PTD (requested order)
         {
             id: 'total-rev-ptd',
-            label: 'Sales Revenue (PTD)',
+            label: 'Sales Revenue (MTD)',
             value: fmtKPI(summary?.total_revenue, currency),
             targetText: revenueTarget.target != null ? fmtKPI(revenueTarget.target, currency) : null,
             targetVariancePct: revenueTarget.variancePct,
@@ -3509,7 +3509,7 @@ export default function PLAnalytics() {
         },
         {
             id: 'gross-profit-ptd',
-            label: 'Gross Profit (PTD)',
+            label: 'Gross Profit (MTD)',
             value: fmtKPI(summary?.gross_profit, currency),
             targetText: grossProfitTarget.target != null ? fmtKPI(grossProfitTarget.target, currency) : null,
             targetVariancePct: grossProfitTarget.variancePct,
@@ -3518,7 +3518,7 @@ export default function PLAnalytics() {
         },
         {
             id: 'ebitda-ptd',
-            label: 'EBITDA (PTD)',
+            label: 'EBITDA (MTD)',
             value: fmtKPI(summary?.ebitda, currency),
             targetText: ebitdaTarget.target != null ? fmtKPI(ebitdaTarget.target, currency) : null,
             targetVariancePct: ebitdaTarget.variancePct,
@@ -3527,7 +3527,7 @@ export default function PLAnalytics() {
         },
         {
             id: 'ebitda-margin-ptd',
-            label: 'EBITDA Margin (PTD)',
+            label: 'EBITDA Margin (MTD)',
             value: fmtKPIPct(summary?.ebitda_pct),
             targetText: ebitdaMarginTarget.target != null ? fmtKPIPct(ebitdaMarginTarget.target) : null,
             targetVariancePct: ebitdaMarginTarget.variancePct,
@@ -3536,7 +3536,7 @@ export default function PLAnalytics() {
         },
         {
             id: 'net-profit-ptd',
-            label: 'Net Profit (PTD)',
+            label: 'Net Profit (MTD)',
             value: fmtKPI(summary?.net_profit, currency),
             targetText: netProfitTarget.target != null ? fmtKPI(netProfitTarget.target, currency) : null,
             targetVariancePct: netProfitTarget.variancePct,
@@ -3545,7 +3545,7 @@ export default function PLAnalytics() {
         },
         {
             id: 'np-margin-ptd',
-            label: 'Net Profit Margin (PTD)',
+            label: 'Net Profit Margin (MTD)',
             value: fmtKPIPct(summary?.net_profit_pct),
             targetText: netProfitMarginTarget.target != null ? fmtKPIPct(netProfitMarginTarget.target) : null,
             targetVariancePct: netProfitMarginTarget.variancePct,
@@ -4101,7 +4101,7 @@ export default function PLAnalytics() {
                                             </th>
 
                                             <th style={TH}>
-                                                Actual PTD
+                                                Actual MTD
                                                 <br />
                                                 <span
                                                     style={{
@@ -4114,7 +4114,7 @@ export default function PLAnalytics() {
                                             </th>
 
                                             <th style={TH}>
-                                                Compare PTD
+                                                Compare MTD
                                                 <br />
                                                 <span
                                                     style={{
@@ -4127,7 +4127,7 @@ export default function PLAnalytics() {
                                             </th>
 
                                             <th style={TH}>
-                                                Target PTD
+                                                Target MTD
                                                 <br />
                                                 <span
                                                     style={{

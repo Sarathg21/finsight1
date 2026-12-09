@@ -2242,7 +2242,7 @@ export default function ActualVsTargetChart({
                             color: "#64748B",
                         }}
                     >
-                        Compare actual PTD costs against target PTD by expense category
+                        Compare actual MTD costs against target MTD by expense category
                     </div>
                 </div>
 
@@ -2866,7 +2866,7 @@ export default function ActualVsTargetChart({
 
                         <Bar
                             dataKey="actual"
-                            name={`Actual PTD (${reportingCurrency})`}
+                            name={`Actual MTD (${reportingCurrency})`}
                             fill="url(#actualVsTargetActualGradient)"
                             radius={[
                                 0,
@@ -2948,7 +2948,7 @@ export default function ActualVsTargetChart({
 
                         <Bar
                             dataKey="target"
-                            name={`Target PTD (${reportingCurrency})`}
+                            name={`Target MTD (${reportingCurrency})`}
                             fill="url(#actualVsTargetTargetGradient)"
                             radius={[
                                 0,

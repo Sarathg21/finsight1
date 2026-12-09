@@ -1462,22 +1462,22 @@ export default function ExpenseCategoryDrillDownModal({
 
                 exportRows.push({
                     "Expense Category": category || "—",
-                    [`Actual PTD (${currency})`]:
+                    [`Actual MTD (${currency})`]:
                         getValue(row, [
                             "actual_ptd_aed",
                             "actual_ptd",
                         ]) ?? "",
-                    [`Target PTD (${currency})`]:
+                    [`Target MTD (${currency})`]:
                         getValue(row, [
                             "target_ptd_aed",
                             "target_ptd",
                         ]) ?? "",
-                    [`Variance PTD (${currency})`]:
+                    [`Variance MTD (${currency})`]:
                         getValue(row, [
                             "variance_ptd_aed",
                             "variance_ptd",
                         ]) ?? "",
-                    "Variance PTD %":
+                    "Variance MTD %":
                         getValue(row, [
                             "variance_ptd_pct",
                         ]) ?? "",
@@ -1513,13 +1513,13 @@ export default function ExpenseCategoryDrillDownModal({
                             account.account_code || "—",
                         "Account Name":
                             account.account_name || "—",
-                        [`Actual PTD (${currency})`]:
+                        [`Actual MTD (${currency})`]:
                             getValue(account, ["actual_ptd_aed", "actual_ptd"]) ?? "",
-                        [`Target PTD (${currency})`]:
+                        [`Target MTD (${currency})`]:
                             getValue(account, ["target_ptd", "target_ptd_aed"]) ?? "",
-                        [`Variance PTD (${currency})`]:
+                        [`Variance MTD (${currency})`]:
                             getValue(account, ["variance_ptd", "variance_ptd_aed"]) ?? "",
-                        "Variance PTD %":
+                        "Variance MTD %":
                             getValue(account, ["variance_ptd_pct"]) ?? "",
                         [`Actual YTD (${currency})`]:
                             getValue(account, ["actual_ytd_aed", "actual_ytd"]) ?? "",
@@ -1960,7 +1960,7 @@ export default function ExpenseCategoryDrillDownModal({
                                     color: "#6b7280",
                                 }}
                             >
-                                Detailed PTD and YTD expense
+                                Detailed MTD and YTD expense
                                 category analysis   <span style={{ fontWeight: 900 }}>Amounts in {displayUnit === "AED_MILLIONS" ? "AED Millions" : "AED"}</span>
                             </div>
                         </div>
@@ -2260,7 +2260,7 @@ export default function ExpenseCategoryDrillDownModal({
                                 >
                                     {[
                                         {
-                                            label: "PTD Actual",
+                                            label: "MTD Actual",
                                             value: `${currency} ${formatDisplayNumber(
                                                 totals.actualPTD
                                             )}`,
@@ -2268,7 +2268,7 @@ export default function ExpenseCategoryDrillDownModal({
                                             soft: "#eef2ff",
                                         },
                                         {
-                                            label: "PTD Target",
+                                            label: "MTD Target",
                                             value: hasValue(
                                                 totals.targetPTD
                                             )
@@ -2468,7 +2468,7 @@ export default function ExpenseCategoryDrillDownModal({
                                                             700,
                                                     }}
                                                 >
-                                                    PTD
+                                                    MTD
                                                 </th>
 
                                                 <th

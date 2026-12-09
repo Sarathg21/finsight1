@@ -6142,10 +6142,10 @@ export default function ExpenseCategoryDrillDown({
                         >
                             {[
                                 "EXPENSE CATEGORY",
-                                "ACTUAL PTD",
-                                "TARGET PTD",
-                                "VARIANCE PTD",
-                                "VARIANCE PTD %",
+                                "ACTUAL MTD",
+                                "TARGET MTD",
+                                "VARIANCE MTD",
+                                "VARIANCE MTD %",
                                 "ACTUAL YTD",
                                 "TARGET YTD",
                                 "VARIANCE YTD",
@@ -6175,9 +6175,9 @@ export default function ExpenseCategoryDrillDown({
                                             "2px solid #E2E8F0",
                                     }}
                                 >
-                                    {heading === "VARIANCE PTD %" ? (
+                                    {heading === "VARIANCE MTD %" ? (
                                         <>
-                                            <span>VARIANCE PTD</span>
+                                            <span>VARIANCE MTD</span>
                                             <br />
                                             <span>%</span>
                                         </>
@@ -6576,7 +6576,7 @@ export default function ExpenseCategoryDrillDown({
                             color: "#64748B",
                         }}
                     >
-                        Detailed PTD and YTD expense category variance analysis
+                        Detailed MTD and YTD expense category variance analysis
                     </div>
                 </div>
 
@@ -7249,7 +7249,7 @@ export default function ExpenseCategoryDrillDown({
                                         "2px solid #E2E8F0",
                                 }}
                             >
-                                ACTUAL PTD
+                                ACTUAL MTD
                             </th>
 
                             <th
@@ -7273,7 +7273,7 @@ export default function ExpenseCategoryDrillDown({
                                         "2px solid #E2E8F0",
                                 }}
                             >
-                                TARGET PTD
+                                TARGET MTD
                             </th>
 
                             <th
@@ -7297,7 +7297,7 @@ export default function ExpenseCategoryDrillDown({
                                         "2px solid #E2E8F0",
                                 }}
                             >
-                                VARIANCE PTD
+                                VARIANCE MTD
                             </th>
 
                             <th
@@ -7321,7 +7321,7 @@ export default function ExpenseCategoryDrillDown({
                                         "2px solid #E2E8F0",
                                 }}
                             >
-                                VARIANCE <br />PTD%
+                                VARIANCE <br />MTD%
                             </th>
 
                             <th
