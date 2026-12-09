@@ -2620,6 +2620,11 @@ const COLORS = {
 
 const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+// TEMPORARY DISPLAY OVERRIDE: set to false when the final production report is connected.
+// This is frontend-only; it does not change API requests, backend data, or other cost KPIs.
+const TEMP_FG_PRODUCTION_REPORT_PENDING = true;
+const FG_PRODUCTION_REPORT_PENDING_NOTE = "Pending final production report.";
+
 // The reporting Period supplies the month and the selected Year filter supplies
 // the reporting year. The banner remains active through the 9th of the next month.
 const isManufacturingDataEntryInProgress = (period, year, now = new Date()) => {
@@ -2861,6 +2866,17 @@ const normalizeMetricKey = (value) => {
     return text;
 };
 
+const isPendingFgProductionMetric = (metric, displayLabel) => {
+    if (!TEMP_FG_PRODUCTION_REPORT_PENDING) return false;
+    const metricKey = normalizeMetricKey(metric);
+    const labelKey = normalizeMetricKey(displayLabel);
+    return metricKey === "overhead absorption" ||
+        metricKey === "overhead absorption percent" ||
+        labelKey === "value of fg produced" ||
+        labelKey === "overhead absorption percent" ||
+        labelKey.includes("manufacturing cost on fg produced");
+};
+
 // KPI wording is presentation-only and follows the approved dashboard reference.
 // Keep the original API metric identifiers and values for all calculations.
 const getManufacturingKpiDisplayLabel = (metric, fallbackLabel) => {
@@ -3033,6 +3049,7 @@ function KpiCard({ item, delay, currency = "AED" }) {
                 <div style={{ fontSize: 16, color: numericTextColor(item.value, COLORS.navy), fontWeight: 850, letterSpacing: "-.025em", marginTop: 2, lineHeight: 1.15, overflowWrap: "anywhere" }}>
                     {item.value == null ? "—" : isPercent ? <CountUp value={item.value} formatter={(v) => `${v.toFixed(1)}%`} /> : <>{currency} <CountUp value={item.value} formatter={(v) => v.toFixed(2)} />M</>}
                 </div>
+                {item.pendingFinalProductionReport && <div role="note" style={{ color: "#92400e", fontSize: 8.5, fontWeight: 700, lineHeight: 1.2 }}>{FG_PRODUCTION_REPORT_PENDING_NOTE}</div>}
             </div>
             <span style={{ fontSize: 8.5, fontWeight: 800, color: COLORS.navy, background: "#ffffffb8", padding: "3px 5px", borderRadius: 5, flexShrink: 0 }}>{item.period === "PTD" ? "MTD" : item.period}</span>
         </div>
@@ -3742,18 +3759,23 @@ export default function ManufacturingCostDashboard() {
             const target = numberOrNull(first(row, ["target", "budget", "target_value"]));
             const apiVariance = numberOrNull(first(row, ["variance"]));
             const apiVariancePp = numberOrNull(first(row, ["variance_pp"]));
+            const displayLabel = getManufacturingKpiDisplayLabel(
+                metric,
+                String(first(row, ["label", "display_name", "metric_label", "metric", "name"], metric))
+            );
+            const pendingFinalProductionReport = isPendingFgProductionMetric(metric, displayLabel);
             const displayVariance = percent
                 ? (apiVariancePp != null ? apiVariancePp : (actual != null && target != null ? actual - target : null))
                 : (apiVariance != null ? apiVariance / 1_000_000 : (actual != null && target != null ? (actual - target) / 1_000_000 : null));
             return {
                 period: String(first(row, ["phase", "period"], index < 5 ? "PTD" : "YTD")).toUpperCase(),
                 displayOrder: numberOrNull(first(row, ["display_order", "displayOrder"])) ?? index,
-                label: getManufacturingKpiDisplayLabel(
-                    metric,
-                    String(first(row, ["label", "display_name", "metric_label", "metric", "name"], metric))
-                ),
-                value: actual == null ? null : (percent ? actual : actual / 1_000_000),
-                target: target == null ? null : (percent ? target : target / 1_000_000),
+                label: displayLabel,
+                // Only the two FG-production metrics are temporarily replaced.
+                // Both MTD/PTD and YTD show zero; comparisons remain unavailable.
+                value: pendingFinalProductionReport ? 0 : (actual == null ? null : (percent ? actual : actual / 1_000_000)),
+                target: pendingFinalProductionReport ? null : (target == null ? null : (percent ? target : target / 1_000_000)),
+                pendingFinalProductionReport,
                 percent,
                 lowerIsBetter: isLowerIsBetterManufacturingKpi(
                     metric,
@@ -3764,11 +3786,12 @@ export default function ManufacturingCostDashboard() {
                 ),
                 icon: palette[index % palette.length].icon, color: palette[index % palette.length].color,
                 bg: palette[index % palette.length].bg,
-                varianceDisplay: displayVariance,
-                varianceStatus: first(row, ["variance_status"]),
+                varianceDisplay: pendingFinalProductionReport ? null : displayVariance,
+                varianceStatus: pendingFinalProductionReport ? null : first(row, ["variance_status"]),
                 variancePct: numberOrNull(first(row, ["variance_pct"])),
                 variancePp: apiVariancePp,
                 lastMonthValue: (() => {
+                    if (pendingFinalProductionReport) return null;
                     const metricKey = normalizeMetricKey(metric);
                     const phaseKey = String(first(row, ["phase", "period"], "")).toUpperCase();
                     // Match the previous period by metric + PTD/YTD phase + unit.
@@ -3805,6 +3828,43 @@ export default function ManufacturingCostDashboard() {
             return phaseOrder || orderFor(a) - orderFor(b) || a.displayOrder - b.displayOrder;
         });
     }, [summaryRows, previousSummaryRows]);
+
+    // Frontend-only KPI exports include the same temporary zero/—/pending treatment.
+    // Existing server-backed drill-down, trend, and category exports remain untouched.
+    const exportKpiSummary = (format) => {
+        const rows = kpis.map((item) => ({
+            Period: item.period === "PTD" ? "MTD" : item.period,
+            Metric: item.label,
+            Actual: item.pendingFinalProductionReport ? (item.percent ? "0.0%" : `${appliedFilters.currency || "AED"} 0.00M`) : item.value == null ? "—" : item.percent ? `${item.value.toFixed(1)}%` : `${appliedFilters.currency || "AED"} ${item.value.toFixed(2)}M`,
+            Target: item.pendingFinalProductionReport ? "—" : item.target == null ? "—" : item.percent ? `${item.target.toFixed(1)}%` : `${appliedFilters.currency || "AED"} ${item.target.toFixed(2)}M`,
+            "Last Month": item.pendingFinalProductionReport ? "—" : item.lastMonthValue == null ? "—" : item.percent ? `${item.lastMonthValue.toFixed(1)}%` : `${appliedFilters.currency || "AED"} ${item.lastMonthValue.toFixed(2)}M`,
+            Note: item.pendingFinalProductionReport ? FG_PRODUCTION_REPORT_PENDING_NOTE : ""
+        }));
+        const columns = ["Period", "Metric", "Actual", "Target", "Last Month", "Note"];
+        const escapeCsv = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+        const csv = [columns.map(escapeCsv).join(","), ...rows.map((row) => columns.map((column) => escapeCsv(row[column])).join(","))].join("\r\n");
+        const filenameBase = `Manufacturing_KPI_Summary_${appliedFilters.period || "period"}`;
+        if (format === "excel") {
+            const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8;" });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = `${filenameBase}.csv`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            return;
+        }
+        const printWindow = window.open("", "_blank", "width=1000,height=700");
+        if (!printWindow) {
+            setDetailError("Please allow pop-ups to export the KPI summary as PDF.");
+            return;
+        }
+        const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+        printWindow.document.write(`<!doctype html><html><head><title>${filenameBase}</title><style>body{font:12px Arial,sans-serif;padding:24px;color:#173b68}h2{margin:0 0 6px}p{color:#64748b}table{width:100%;border-collapse:collapse;margin-top:18px}th,td{border:1px solid #dbe3ef;padding:9px;text-align:left}th{background:#f1f5f9} .note{color:#92400e;font-weight:700}</style></head><body><h2>Manufacturing KPI Summary</h2><p>Period: ${escapeHtml(appliedFilters.period)} | Currency: ${escapeHtml(appliedFilters.currency || "AED")}</p><table><thead><tr>${columns.map((column) => `<th>${escapeHtml(column)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr>${columns.map((column) => `<td class="${column === "Note" && row.Note ? "note" : ""}">${escapeHtml(row[column])}</td>`).join("")}</tr>`).join("")}</tbody></table><script>window.onload=()=>window.print();</script></body></html>`);
+        printWindow.document.close();
+    };
 
     // The dashboard endpoint's monthly section is the authoritative Jan-to-selected-month
     // trend. Do not feed monthly-by-dimension grouped rows into this chart: their grain and
@@ -4945,6 +5005,8 @@ export default function ManufacturingCostDashboard() {
             </div>
             <div className="no-print" style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
                 <ExportButtons onExcel={exportExcel} onPdf={exportPdf} />
+                <button type="button" onClick={() => exportKpiSummary("excel")} style={{ border: "1px solid #bbf7d0", background: "#f0fdf4", color: "#15803d", borderRadius: 7, padding: "5px 9px", fontSize: "0.70rem", fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" }}>KPI Excel</button>
+                <button type="button" onClick={() => exportKpiSummary("pdf")} style={{ border: "1px solid #fecdd3", background: "#fff1f2", color: "#be123c", borderRadius: 7, padding: "5px 9px", fontSize: "0.70rem", fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" }}>KPI PDF</button>
 
             </div>
         </header>

@@ -251,15 +251,26 @@ export default function ExpenseBreakdownCard({ data = [], loading = false, curre
       .replace(/\s+/g, ' ');
   }, []);
 
+
   const budgetUtilizationRows = useMemo(() => {
     const mappings = [
-      { label: 'Employee Cost', source: 'Personnel Expenses' },
-      { label: 'Sales & Marketing', source: 'Sales & Distribution Expenses' },
-      { label: 'Admin Expenses', source: 'General Administrative Expenses' },
+      {
+        label: 'Employee Cost',
+        sources: ['Employee Cost', 'Personnel Expenses'],
+      },
+      {
+        label: 'Sales & Marketing',
+        sources: ['Sales & Distribution Expenses'],
+      },
+      {
+        label: 'Admin Expenses',
+        sources: ['General Administrative Expenses'],
+      },
     ];
 
-    const findRow = (source) => {
-      const sourceLabel = normalizeLabel(source);
+    const findRow = (sources) => {
+      const sourceLabels = sources.map(normalizeLabel);
+
       return budgetRows.find(row => {
         const candidates = [
           row?.particulars,
@@ -268,28 +279,49 @@ export default function ExpenseBreakdownCard({ data = [], loading = false, curre
           row?.account_name,
           row?.category,
         ];
-        return candidates.some(value => normalizeLabel(value) === sourceLabel);
+
+        return candidates.some(value =>
+          sourceLabels.includes(normalizeLabel(value))
+        );
       }) || null;
     };
 
     const toNumberOrNull = (value) => {
-      if (value === null || value === undefined || value === '') return null;
+      if (value === null || value === undefined || value === '') {
+        return null;
+      }
+
       const number = Number(value);
       return Number.isFinite(number) ? number : null;
     };
 
     return mappings.map(mapping => {
-      const row = findRow(mapping.source);
-      const actual = toNumberOrNull(row?.current_ytd_aed ?? row?.current_ytd);
-      const budget = toNumberOrNull(row?.target_ytd_aed ?? row?.target_ytd);
-      const variance = toNumberOrNull(row?.variance_ytd_vs_target_aed);
-      const variancePct = toNumberOrNull(row?.variance_pct_ytd_vs_target);
-      const utilizationPct = actual !== null && budget !== null && budget !== 0
-        ? (actual / budget) * 100
-        : null;
+      const row = findRow(mapping.sources);
+
+      const actual = toNumberOrNull(
+        row?.current_ytd_aed ?? row?.current_ytd
+      );
+
+      const budget = toNumberOrNull(
+        row?.target_ytd_aed ?? row?.target_ytd
+      );
+
+      const variance = toNumberOrNull(
+        row?.variance_ytd_vs_target_aed
+      );
+
+      const variancePct = toNumberOrNull(
+        row?.variance_pct_ytd_vs_target
+      );
+
+      const utilizationPct =
+        actual !== null && budget !== null && budget !== 0
+          ? (actual / budget) * 100
+          : null;
 
       return {
-        ...mapping,
+        label: mapping.label,
+        sources: mapping.sources,
         actual,
         budget,
         variance,
