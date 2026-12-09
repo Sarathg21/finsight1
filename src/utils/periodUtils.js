@@ -107,6 +107,39 @@ export function parsePeriodOption(rawPeriod, fallbackYear = null) {
 }
 
 /**
+ * Resolves the present calendar month period dynamically (`now`'s year and month),
+ * matching an existing entry in `options.periods` when available or synthesizing
+ * normalized metadata for the present month (without falling back to a closed prior month).
+ */
+export function getCurrentPeriodInfo(options = {}, now = new Date()) {
+  const presentY = now.getFullYear();
+  const presentM = now.getMonth() + 1;
+  const presentAsOf = getMonthLastDayIso(presentY, presentM);
+
+  const rawPeriods = Array.isArray(options?.periods) ? options.periods : [];
+  for (const item of rawPeriods) {
+    const parsed = parsePeriodOption(item, presentY);
+    if (parsed && parsed.yearNum === presentY && parsed.monthNum === presentM) {
+      return parsed;
+    }
+  }
+
+  const yrStr = String(presentY);
+  const moCode = MONTHS_SHORT[presentM - 1];
+  return {
+    raw: `${moCode}-${yrStr.slice(-2)}`,
+    yearNum: presentY,
+    year: yrStr,
+    yr2: yrStr.slice(-2),
+    monthNum: presentM,
+    monthValue: String(presentM).padStart(2, '0'),
+    monthCode: moCode,
+    label: `${moCode}-${yrStr.slice(-2)}`,
+    asOfDate: presentAsOf,
+  };
+}
+
+/**
  * Resolves the latest closed period dynamically from backend filter options
  * (`periods`, `data_as_of`, optional `default_period`/`latest_closed_period`).
  *
@@ -180,9 +213,12 @@ export function getLatestClosedPeriodInfo(options = {}, now = new Date()) {
  * for the Period `<select>` dropdown. Dynamically mirrors backend `periods` for the
  * selected year when available, falling back to all 12 months for historical/unlisted years.
  */
-export function buildPeriodDropdownMonths(periods = [], selectedYear = null) {
-  const yrNum = selectedYear ? parseInt(String(selectedYear), 10) : new Date().getFullYear();
-  const yrStr = String(isNaN(yrNum) ? new Date().getFullYear() : yrNum);
+export function buildPeriodDropdownMonths(periods = [], selectedYear = null, now = new Date()) {
+  const curYear = now.getFullYear();
+  const curMonth = now.getMonth() + 1;
+  const yrNum = selectedYear ? parseInt(String(selectedYear), 10) : curYear;
+  const effectiveYrNum = isNaN(yrNum) ? curYear : yrNum;
+  const yrStr = String(effectiveYrNum);
   const yr2 = yrStr.slice(-2);
 
   if (Array.isArray(periods) && periods.length > 0) {
@@ -198,6 +234,13 @@ export function buildPeriodDropdownMonths(periods = [], selectedYear = null) {
       }
     }
     if (byMonth.size > 0) {
+      if (effectiveYrNum === curYear && !byMonth.has(curMonth)) {
+        byMonth.set(curMonth, {
+          value: String(curMonth).padStart(2, '0'),
+          label: `${MONTHS_SHORT[curMonth - 1]}-${yr2}`,
+          monthNum: curMonth,
+        });
+      }
       return Array.from(byMonth.values())
         .sort((a, b) => b.monthNum - a.monthNum)
         .map(({ value, label }) => ({ value, label }));
@@ -218,9 +261,9 @@ export function buildPeriodDropdownMonths(periods = [], selectedYear = null) {
  */
 export function getYtdAsOfDateForYear(year, options = {}, now = new Date()) {
   const yrStr = String(year);
-  const closedInfo = getLatestClosedPeriodInfo(options, now);
-  if (yrStr === closedInfo.year) {
-    return closedInfo.asOfDate;
+  const currentInfo = getCurrentPeriodInfo(options, now);
+  if (yrStr === currentInfo.year) {
+    return currentInfo.asOfDate;
   }
   const refDate = getReferenceDateIso(options, now);
   const rawPeriods = Array.isArray(options?.periods) ? options.periods : [];

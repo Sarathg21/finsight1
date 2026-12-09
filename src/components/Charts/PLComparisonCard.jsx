@@ -1493,7 +1493,7 @@ function ComparisonTable({
               fontWeight: 500
             }}
           >
-            Current PTD vs{' '}
+            Current MTD vs{' '}
             {compareLabel || 'Comparison Period'}
           </div>
         </div>
@@ -1565,7 +1565,7 @@ function ComparisonTable({
                     '1px solid #e2e8f0'
                 }}
               >
-                Current PTD
+                Current MTD
               </th>
 
               <th
@@ -1582,7 +1582,7 @@ function ComparisonTable({
                     '1px solid #e2e8f0'
                 }}
               >
-                Compare PTD
+                Compare MTD
               </th>
 
               <th
@@ -1682,7 +1682,7 @@ function ComparisonTable({
                       {metricName}
                     </td>
 
-                    {/* CURRENT PTD */}
+                    {/* CURRENT MTD */}
                     <td
                       style={{
                         padding: '7px 10px',
@@ -1704,7 +1704,7 @@ function ComparisonTable({
                       )}
                     </td>
 
-                    {/* COMPARE PTD */}
+                    {/* COMPARE MTD */}
                     <td
                       style={{
                         padding: '7px 10px',

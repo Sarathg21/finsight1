@@ -21,7 +21,7 @@ export const KPI_TOOLTIP_DATA = {
     definition:
       'The total value of goods and services billed to customers during the selected period, before any deductions.',
     formula: 'Total Revenue = Revenue from Sale of Goods & Services',
-    calculationBasis: 'PTD (Period-to-Date) or YTD (Year-to-Date)',
+    calculationBasis: 'MTD (Month-to-Date) or YTD (Year-to-Date)',
     source: 'P&L Analytics Module',
     notes: [
       'Includes all billable sales across all legal entities and divisions within the selected hierarchy filters.',
@@ -35,7 +35,7 @@ export const KPI_TOOLTIP_DATA = {
     definition:
       'The direct cost of raw materials and components consumed in producing the goods sold during the selected period.',
     formula: 'Cost of Material = Direct Material Cost + Freight-In Costs',
-    calculationBasis: 'PTD or YTD',
+    calculationBasis: 'MTD or YTD',
     source: 'P&L Analytics / Manufacturing Cost Module',
     notes: [
       'Includes all direct material purchases and inbound logistics costs attributable to production.',
@@ -49,7 +49,7 @@ export const KPI_TOOLTIP_DATA = {
     definition:
       'The profit remaining after deducting the direct cost of material from total revenue. Reflects core production efficiency before operating expenses.',
     formula: 'Gross Profit = Total Revenue − Cost of Material',
-    calculationBasis: 'PTD or YTD',
+    calculationBasis: 'MTD or YTD',
     source: 'P&L Analytics Module',
     notes: [
       'Gross Profit % (margin) is separately displayed in the Key Financial Parameters table.',
@@ -64,7 +64,7 @@ export const KPI_TOOLTIP_DATA = {
       'Earnings Before Interest, Taxes, Depreciation and Amortisation. Measures core operating profitability excluding financing, tax and non-cash depreciation effects.',
     formula:
       'EBITDA = Net Profit + Finance Cost + Tax + Non-Manufacturing Depreciation',
-    calculationBasis: 'PTD or YTD',
+    calculationBasis: 'MTD or YTD',
     source: 'P&L Analytics Module',
     notes: [
       'IMPORTANT: Only Non-Manufacturing Depreciation is added back. Manufacturing depreciation is embedded within the Cost of Material and is NOT added back separately.',
@@ -80,7 +80,7 @@ export const KPI_TOOLTIP_DATA = {
       'The bottom-line profit after all expenses, including operating expenses, finance costs, depreciation and taxes, have been deducted from revenue.',
     formula:
       'Net Profit = Gross Profit − Operating Expenses − Finance Cost − Depreciation (Non-Mfg) − Tax',
-    calculationBasis: 'PTD or YTD',
+    calculationBasis: 'MTD or YTD',
     source: 'P&L Analytics Module',
     notes: [
       'Net Profit % (margin) is separately displayed in the Key Financial Parameters table.',
@@ -145,8 +145,8 @@ export const KPI_TOOLTIP_DATA = {
     definition:
       'The total cash collected from customers during the selected period, calculated using a receivables movement approach.',
     formula:
-      'Cash Collection = Opening Trade Receivables + Revenue Billed (PTD) − Closing Trade Receivables',
-    calculationBasis: 'PTD or YTD (Receivables-movement-based; NOT direct bank receipts)',
+      'Cash Collection = Opening Trade Receivables + Revenue Billed (MTD) − Closing Trade Receivables',
+    calculationBasis: 'MTD or YTD (Receivables-movement-based; NOT direct bank receipts)',
     source: 'Receivables Report Module',
     notes: [
       'IMPORTANT: Cash Collection is calculated from the movement in trade receivables, not from direct bank receipt records.',
@@ -161,12 +161,12 @@ export const KPI_TOOLTIP_DATA = {
     definition:
       'Measures how effectively the company is collecting amounts due from customers relative to the amount it was supposed to collect in the period.',
     formula:
-      'PTD: Collection Efficiency (%) = (Cash Collection PTD / Revenue Billed PTD) × 100\nYTD: Collection Efficiency (%) = (Cash Collection YTD / Revenue Billed YTD) × 100',
+      'MTD: Collection Efficiency (%) = (Cash Collection MTD / Revenue Billed MTD) × 100\nYTD: Collection Efficiency (%) = (Cash Collection YTD / Revenue Billed YTD) × 100',
     calculationBasis:
-      'PTD uses Period-to-Date billings; YTD uses Year-to-Date billings as the denominator',
+      'MTD uses Month-to-Date billings; YTD uses Year-to-Date billings as the denominator',
     source: 'Receivables Report Module',
     notes: [
-      'IMPORTANT: PTD and YTD formulas use different denominators matching their respective period billings.',
+      'IMPORTANT: MTD and YTD formulas use different denominators matching their respective period billings.',
       'A value above 100% indicates over-collection (e.g., collection of prior-period outstanding).',
       'A value below 100% indicates under-collection relative to the period\'s billings.',
       'Target is typically ≥ 90% to maintain healthy working capital.',
@@ -179,11 +179,11 @@ export const KPI_TOOLTIP_DATA = {
       'Measures the average number of days it takes to collect payment from customers after a sale is made.',
     formula:
       'DSO (Days) = (Closing Trade Receivables / Revenue Billed in Period) × Number of Days in Period',
-    calculationBasis: 'PTD-Based (uses closing trade receivables and period billings)',
+    calculationBasis: 'MTD-Based (uses closing trade receivables and period billings)',
     source: 'Receivables Report / Working Capital Module',
     notes: [
       'A lower DSO is favourable, indicating faster customer payment collection.',
-      'DSO is sensitive to period length — PTD and YTD values will differ.',
+      'DSO is sensitive to period length — MTD and YTD values will differ.',
       'Intercompany receivables are excluded from both the numerator and denominator.',
       'DSO is a component of the CCC (Cash Conversion Cycle) calculation.',
     ],
@@ -195,7 +195,7 @@ export const KPI_TOOLTIP_DATA = {
       'Measures the average number of days the company holds inventory before it is sold or consumed.',
     formula:
       'DIO (Days) = (Closing Inventory / Cost of Material in Period) × Number of Days in Period',
-    calculationBasis: 'PTD-Based (uses closing inventory balance and period cost of material)',
+    calculationBasis: 'MTD-Based (uses closing inventory balance and period cost of material)',
     source: 'Inventory Overview / Working Capital Module',
     notes: [
       'A lower DIO is favourable, indicating faster inventory turnover.',
@@ -211,7 +211,7 @@ export const KPI_TOOLTIP_DATA = {
       'Measures the average number of days the company takes to pay its trade suppliers.',
     formula:
       'DPO (Days) = (Closing Trade Payables / Cost of Material in Period) × Number of Days in Period',
-    calculationBasis: 'PTD-Based (uses closing trade payables and period cost of material)',
+    calculationBasis: 'MTD-Based (uses closing trade payables and period cost of material)',
     source: 'Payables Report / Working Capital Module',
     notes: [
       'A higher DPO is generally favourable as it indicates the company is retaining cash longer.',
@@ -226,7 +226,7 @@ export const KPI_TOOLTIP_DATA = {
     definition:
       'Measures the total number of days it takes to convert investments in inventory and other resources into cash flows from sales.',
     formula: 'CCC (Days) = DSO + DIO − DPO',
-    calculationBasis: 'Derived from PTD-Based DSO, DIO and DPO values',
+    calculationBasis: 'Derived from MTD-Based DSO, DIO and DPO values',
     source: 'Working Capital Module (Composite of DSO, DIO, DPO)',
     notes: [
       'CCC is NOT independently calculated — it is derived directly from the DSO, DIO and DPO values computed for the same period.',

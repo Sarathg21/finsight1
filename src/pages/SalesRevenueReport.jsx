@@ -2859,7 +2859,7 @@ export default function SalesRevenueReport() {
       groupEnd: true,
     },
     {
-      label: 'PTD',
+      label: 'MTD',
       key: 'sales_ptd_ledger_currency',
       align: 'right',
       minWidth: '120px',
@@ -2876,7 +2876,7 @@ export default function SalesRevenueReport() {
       noTotal: true,
     },
     {
-      label: 'PTD',
+      label: 'MTD',
       key: 'sales_ptd_aed',
       align: 'right',
       minWidth: '105px',
@@ -2895,7 +2895,7 @@ export default function SalesRevenueReport() {
       totalFn: rows => fmtCurrency(rows.reduce((s, r) => s + (Number(r.sales_ytd_aed) || 0), 0)),
     },
     {
-      label: 'PTD',
+      label: 'MTD',
       key: 'target_sales_ptd',
       align: 'right',
       minWidth: '105px',
@@ -2920,7 +2920,7 @@ export default function SalesRevenueReport() {
       },
     },
     {
-      label: 'PTD %',
+      label: 'MTD %',
       key: 'variance_target_ptd_pct',
       align: 'right',
       minWidth: '90px',
@@ -2982,13 +2982,13 @@ export default function SalesRevenueReport() {
 
   const parentDivisionCols = [
     { label: 'Parent Division', key: 'parent_division',       align: 'left', minWidth: '120px', whiteSpace: 'normal', fmt: (v, row) => v ?? row.division_name ?? '-', groupEnd: true },
-    { label: 'PTD',             key: 'sales_ptd_aed',         align: 'right', minWidth: '105px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-',
+    { label: 'MTD',             key: 'sales_ptd_aed',         align: 'right', minWidth: '105px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-',
       totalFn: rows => fmtCurrency(rows.reduce((s, r) => s + (Number(r.sales_ptd_aed) || 0), 0)),
     },
     { label: 'YTD',             key: 'sales_ytd_aed',         align: 'right', minWidth: '105px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-', groupEnd: true,
       totalFn: rows => fmtCurrency(rows.reduce((s, r) => s + (Number(r.sales_ytd_aed) || 0), 0)),
     },
-    { label: 'PTD',             key: 'target_sales_ptd',      align: 'right', minWidth: '105px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-',
+    { label: 'MTD',             key: 'target_sales_ptd',      align: 'right', minWidth: '105px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-',
       totalFn: rows => {
         const sum = rows.reduce((s, r) => s + (Number(r.target_sales_ptd) || 0), 0);
         return sum > 0 ? fmtCurrency(sum) : '-';
@@ -3000,7 +3000,7 @@ export default function SalesRevenueReport() {
         return sum > 0 ? fmtCurrency(sum) : '-';
       },
     },
-    { label: 'PTD %',           key: 'variance_target_ptd_pct', align: 'right', minWidth: '90px',
+    { label: 'MTD %',           key: 'variance_target_ptd_pct', align: 'right', minWidth: '90px',
       fmt: (v, row) => {
         if (v != null && !isNaN(v)) return fmtPctCol(v, 1);
         if (row && row.sales_ptd_aed != null && row.target_sales_ptd) {
@@ -3077,15 +3077,15 @@ export default function SalesRevenueReport() {
     { label: 'Parent Division',              key: 'parent_division',           align: 'left', minWidth: '100px', whiteSpace: 'normal', fmt: (v, row) => v ?? row?.division_name ?? '-', noTotal: true },
     { label: 'Legal Entity',                 key: 'legal_entity',              align: 'left', minWidth: '85px',  whiteSpace: 'normal', fmt: (v, row) => v ?? row?.entity_name ?? '-', noTotal: true },
     { label: 'Ledger Currency',              key: 'ledger_currency',           align: 'center', minWidth: '85px', fmt: v => v ?? '-', noTotal: true },
-    { label: 'PTD',                          key: 'sales_ptd_ledger_currency', align: 'right', minWidth: '105px', isCurrency: true, fmt: v => v != null ? fmtCurrency(v) : '-', noTotal: true },
+    { label: 'MTD',                          key: 'sales_ptd_ledger_currency', align: 'right', minWidth: '105px', isCurrency: true, fmt: v => v != null ? fmtCurrency(v) : '-', noTotal: true },
     { label: 'YTD',                          key: 'sales_ytd_ledger_currency', align: 'right', minWidth: '105px', isCurrency: true, fmt: v => v != null ? fmtCurrency(v) : '-', groupEnd: true, noTotal: true },
-    { label: 'PTD',                          key: 'sales_ptd_aed',             align: 'right', minWidth: '105px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-',
+    { label: 'MTD',                          key: 'sales_ptd_aed',             align: 'right', minWidth: '105px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-',
       totalFn: rows => fmtCurrency(rows.reduce((s, r) => s + (Number(r.sales_ptd_aed) || 0), 0)),
     },
     { label: 'YTD',                          key: 'sales_ytd_aed',             align: 'right', minWidth: '105px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-', groupEnd: true,
       totalFn: rows => fmtCurrency(rows.reduce((s, r) => s + (Number(r.sales_ytd_aed) || 0), 0)),
     },
-    { label: 'PTD',                          key: 'target_sales_ptd',          align: 'right', minWidth: '105px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-',
+    { label: 'MTD',                          key: 'target_sales_ptd',          align: 'right', minWidth: '105px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-',
       totalFn: rows => {
         const sum = rows.reduce((s, r) => s + (Number(r.target_sales_ptd) || 0), 0);
         return sum > 0 ? fmtCurrency(sum) : '-';
@@ -3097,7 +3097,7 @@ export default function SalesRevenueReport() {
         return sum > 0 ? fmtCurrency(sum) : '-';
       },
     },
-    { label: 'PTD %',                        key: 'variance_target_ptd_pct',   align: 'right', minWidth: '90px',
+    { label: 'MTD %',                        key: 'variance_target_ptd_pct',   align: 'right', minWidth: '90px',
       fmt: (v, row) => {
         if (v != null && !isNaN(v)) return fmtPctCol(v, 1);
         if (row && row.sales_ptd_aed != null && row.target_sales_ptd) {
@@ -3146,7 +3146,7 @@ export default function SalesRevenueReport() {
       noTotal: false,
     },
     {
-      label: 'SALES (PTD)',
+      label: 'SALES (MTD)',
       key: 'sales',
       align: 'right',
       minWidth: '130px',
@@ -3155,7 +3155,7 @@ export default function SalesRevenueReport() {
       totalFn: rows => fmtCurrency(rows.reduce((s, r) => s + (Number(r.sales) || 0), 0)),
     },
     {
-      label: 'TARGET SALES (PTD)',
+      label: 'TARGET SALES (MTD)',
       key: 'target_sales',
       align: 'right',
       minWidth: '140px',
@@ -3167,7 +3167,7 @@ export default function SalesRevenueReport() {
       },
     },
     {
-      label: 'PREVIOUS YEAR SALES (PTD)',
+      label: 'PREVIOUS YEAR SALES (MTD)',
       key: 'sales_py',
       align: 'right',
       minWidth: '150px',
@@ -3864,9 +3864,9 @@ export default function SalesRevenueReport() {
           gap: 'var(--card-gap, 10px)'
         }}>
 
-          {/* 1. Total Sales (PTD) */}
+          {/* 1. Total Sales (MTD) */}
           <KPICard hideTargetUI={hideTargetUI} currency={currentCurrency}
-            label={"Total Sales (PTD)"}
+            label={"Total Sales (MTD)"}
             numericValue={mtdRevenue}
             changePct={mtdChangePct}
             changeLabel={ptdTarget != null ? "vs Target" : "vs Mar 2024"}
@@ -3904,9 +3904,9 @@ export default function SalesRevenueReport() {
             error={errors.summary}
           />
 
-          {/* 3. Gross Profit (PTD) */}
+          {/* 3. Gross Profit (MTD) */}
           <KPICard hideTargetUI={hideTargetUI} currency={currentCurrency}
-            label={"Gross Profit (PTD)"}
+            label={"Gross Profit (MTD)"}
             numericValue={grossMargin}
             changePct={null}
             changeLabel="*As per Invoice Costing Report*"
@@ -4893,7 +4893,7 @@ export default function SalesRevenueReport() {
                     <tr>
                       <th style={{ ...TH_S, textAlign: 'center', verticalAlign: 'middle', fontSize: '0.7rem', padding: '6px 8px', width: '82px', whiteSpace: 'nowrap', borderLeft: '1px solid #cbd5e1' }}>CURRENCY</th>
                       <th style={{ ...TH_S, textAlign: 'center', verticalAlign: 'middle', fontSize: '0.7rem', padding: '6px 8px', width: '90px', whiteSpace: 'nowrap', borderRight: '1px solid #cbd5e1' }}>AMOUNT</th>
-                      <th style={{ ...TH_S, textAlign: 'center', verticalAlign: 'middle', fontSize: '0.7rem', padding: '6px 8px', width: '75px', whiteSpace: 'nowrap', borderLeft: '1px solid #cbd5e1' }}>PTD %</th>
+                      <th style={{ ...TH_S, textAlign: 'center', verticalAlign: 'middle', fontSize: '0.7rem', padding: '6px 8px', width: '75px', whiteSpace: 'nowrap', borderLeft: '1px solid #cbd5e1' }}>MTD %</th>
                       <th style={{ ...TH_S, textAlign: 'center', verticalAlign: 'middle', fontSize: '0.7rem', padding: '6px 8px', width: '75px', whiteSpace: 'nowrap', borderRight: '1px solid #cbd5e1' }}>YTD %</th>
                     </tr>
                   </thead>
@@ -5279,11 +5279,11 @@ export default function SalesRevenueReport() {
             { key: 'subdivision',                   label: 'Sub Division',    align: 'left',  noTotal: true, groupEnd: true },
 
             // Sales Revenue
-            { key: 'revenue_ptd_aed',               label: 'PTD',             align: 'right', fmt: fmtAED, totalFn: rows => fmtAED(sumKey(rows, 'revenue_ptd_aed')) },
+            { key: 'revenue_ptd_aed',               label: 'MTD',             align: 'right', fmt: fmtAED, totalFn: rows => fmtAED(sumKey(rows, 'revenue_ptd_aed')) },
             { key: 'revenue_ytd_aed',               label: 'YTD',             align: 'right', fmt: fmtAED, totalFn: rows => fmtAED(sumKey(rows, 'revenue_ytd_aed')), groupEnd: true },
             
             // Target Sales Revenue
-            { key: 'target_sales_ptd_aed',          label: 'PTD',             align: 'right', fmt: fmtAED, totalFn: rows => fmtAED(sumKey(rows, 'target_sales_ptd_aed')) },
+            { key: 'target_sales_ptd_aed',          label: 'MTD',             align: 'right', fmt: fmtAED, totalFn: rows => fmtAED(sumKey(rows, 'target_sales_ptd_aed')) },
             { key: 'target_sales_ytd_aed',          label: 'YTD',             align: 'right', fmt: fmtAED, totalFn: rows => fmtAED(sumKey(rows, 'target_sales_ytd_aed')), groupEnd: true },
             
             // Sales Change %
@@ -5295,7 +5295,7 @@ export default function SalesRevenueReport() {
             }, groupEnd: true },
 
             // Gross Margin
-            { key: 'gross_margin_ptd_aed',          label: 'PTD',             align: 'right', fmt: fmtAED, totalFn: rows => fmtAED(sumKey(rows, 'gross_margin_ptd_aed')) },
+            { key: 'gross_margin_ptd_aed',          label: 'MTD',             align: 'right', fmt: fmtAED, totalFn: rows => fmtAED(sumKey(rows, 'gross_margin_ptd_aed')) },
             { key: 'gross_margin_ytd_aed',          label: 'YTD',             align: 'right', fmt: fmtAED, totalFn: rows => fmtAED(sumKey(rows, 'gross_margin_ytd_aed')) },
             { key: 'gross_margin_pct',              label: 'GM %',            align: 'right', fmt: fmtPct, totalFn: rows => {
                 const s = sumKey(rows, 'revenue_ytd_aed');
@@ -5305,7 +5305,7 @@ export default function SalesRevenueReport() {
             }, groupEnd: true },
 
             // Target Gross Margin
-            { key: 'target_gross_margin_ptd_aed',   label: 'PTD',             align: 'right', fmt: fmtAED, totalFn: rows => fmtAED(sumKey(rows, 'target_gross_margin_ptd_aed')) },
+            { key: 'target_gross_margin_ptd_aed',   label: 'MTD',             align: 'right', fmt: fmtAED, totalFn: rows => fmtAED(sumKey(rows, 'target_gross_margin_ptd_aed')) },
             { key: 'target_gross_margin_ytd_aed',   label: 'YTD',             align: 'right', fmt: fmtAED, totalFn: rows => fmtAED(sumKey(rows, 'target_gross_margin_ytd_aed')) },
             { key: 'target_gross_margin_pct',       label: 'GM %',            align: 'right', fmt: fmtPct, totalFn: rows => {
                 const s = sumKey(rows, 'target_sales_ytd_aed');

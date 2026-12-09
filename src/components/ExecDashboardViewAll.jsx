@@ -37,6 +37,7 @@ import {
   getSubDivision,
 } from '../api/masterLegalApi';
 import { getOpexFilterOptions } from '../api/opexApi';
+import { getCurrentPeriodInfo } from '../utils/periodUtils';
 import * as XLSX from 'xlsx';
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -766,12 +767,12 @@ function TwcViewAllTable({ filters, currency, onExportExcel, onExportPdf }) {
   const [draftLegalEntity,  setDraftLegalEntity]  = useState(filters?.legal_entity_id ? (Array.isArray(filters.legal_entity_id) ? filters.legal_entity_id : [filters.legal_entity_id]) : ['All']);
   const [draftParentDiv,    setDraftParentDiv]    = useState(filters?.parent_division_id ? (Array.isArray(filters.parent_division_id) ? filters.parent_division_id : [filters.parent_division_id]) : ['All']);
   const [draftSubDiv,       setDraftSubDiv]       = useState(filters?.subdivision_id ? (Array.isArray(filters.subdivision_id) ? filters.subdivision_id : [filters.subdivision_id]) : ['All']);
-  const [draftFromDate,     setDraftFromDate]     = useState('2026-01-01');
-  const [draftToDate,       setDraftToDate]       = useState(filters.as_on_date || filters.as_of_date || '2026-10-31');
+  const [draftFromDate,     setDraftFromDate]     = useState(() => `${getCurrentPeriodInfo().year}-01-01`);
+  const [draftToDate,       setDraftToDate]       = useState(() => filters.as_on_date || filters.as_of_date || getCurrentPeriodInfo().asOfDate);
 
   // Applied filter state
   const [appliedTwcFilters, setAppliedTwcFilters] = useState({
-    as_on_date: filters.as_on_date || filters.as_of_date || '2026-10-31',
+    as_on_date: filters.as_on_date || filters.as_of_date || getCurrentPeriodInfo().asOfDate,
     legal_group_id: filters.legal_group_id || undefined,
     legal_entity_id: filters.legal_entity_id || undefined,
     parent_division_id: filters.parent_division_id || undefined,
@@ -1308,7 +1309,7 @@ function TwcTrendTable({ filters, currency, onExportExcel, onExportPdf }) {
 
   // Applied filter state
   const [appliedTrendFilters, setAppliedTrendFilters] = useState(() => ({
-    as_on_date: filters?.as_on_date || filters?.as_of_date || '2026-10-31',
+    as_on_date: filters?.as_on_date || filters?.as_of_date || getCurrentPeriodInfo().asOfDate,
     legal_group_id: filters?.legal_group_id || undefined,
     legal_entity_id: filters?.legal_entity_id || undefined,
     parent_division_id: filters?.parent_division_id || undefined,
@@ -1336,7 +1337,7 @@ function TwcTrendTable({ filters, currency, onExportExcel, onExportPdf }) {
       setDraftParentDiv(filters.parent_division_id ? (Array.isArray(filters.parent_division_id) ? filters.parent_division_id : [filters.parent_division_id]) : ['All']);
       setDraftSubDiv(filters.subdivision_id ? (Array.isArray(filters.subdivision_id) ? filters.subdivision_id : [filters.subdivision_id]) : ['All']);
       setAppliedTrendFilters({
-        as_on_date: filters.as_on_date || filters.as_of_date || '2026-10-31',
+        as_on_date: filters.as_on_date || filters.as_of_date || getCurrentPeriodInfo().asOfDate,
         legal_group_id: filters.legal_group_id || undefined,
         legal_entity_id: filters.legal_entity_id || undefined,
         parent_division_id: filters.parent_division_id || undefined,
@@ -1358,7 +1359,7 @@ function TwcTrendTable({ filters, currency, onExportExcel, onExportPdf }) {
   const handleApply = () => {
     if (loading) return;
     setAppliedTrendFilters({
-      as_on_date: filters?.as_on_date || filters?.as_of_date || '2026-10-31',
+      as_on_date: filters?.as_on_date || filters?.as_of_date || getCurrentPeriodInfo().asOfDate,
       legal_group_id:     (!draftLegalGroup || draftLegalGroup.includes('All') || draftLegalGroup.length === 0) ? undefined : draftLegalGroup,
       legal_entity_id:    (!draftLegalEntity || draftLegalEntity.includes('All') || draftLegalEntity.length === 0) ? undefined : draftLegalEntity,
       parent_division_id: (!draftParentDiv || draftParentDiv.includes('All') || draftParentDiv.length === 0) ? undefined : draftParentDiv,
@@ -1372,7 +1373,7 @@ function TwcTrendTable({ filters, currency, onExportExcel, onExportPdf }) {
     setDraftParentDiv(['All']);
     setDraftSubDiv(['All']);
     setAppliedTrendFilters({
-      as_on_date: filters?.as_on_date || filters?.as_of_date || '2026-10-31',
+      as_on_date: filters?.as_on_date || filters?.as_of_date || getCurrentPeriodInfo().asOfDate,
       legal_group_id: undefined,
       legal_entity_id: undefined,
       parent_division_id: undefined,
@@ -2979,6 +2980,7 @@ function extractMetricsFromStatement(stmt) {
     manufacturing_expense: 0,
     overhead_absorption: 0,
     gross_profit: 0,
+    other_income: 0,
     operating_expense: 0,
     pbt: 0,
     net_profit: 0,
@@ -3022,13 +3024,12 @@ function extractMetricsFromStatement(stmt) {
   const absorptionRow = findRow(p => (p.includes('overhead absorption') || p.includes('absorption')) && !p.includes('%'));
   const overhead_absorption = getNum(absorptionRow);
 
-  // Manufacturing / Direct Overheads (+ RKME if present)
+  // Manufacturing / Direct Overheads (Direct Expenses - RKME belongs in OTHER INCOME, not Cost of Sales)
   const mfgRow = findRow(p => (p.includes('manufacturing') || p.includes('direct overhead')) && !p.includes('absorption') && !p.includes('depreciation') && !p.includes('%'));
-  const rkmeRow = findRow(p => p.includes('rkme') && !p.includes('%'));
-  let manufacturing_expense = getNum(mfgRow) + getNum(rkmeRow);
+  let manufacturing_expense = getNum(mfgRow);
 
   // Fallback if specific manufacturing row was not labelled as such
-  if (manufacturing_expense === 0) {
+  if (manufacturing_expense === 0 && !mfgRow) {
     const totDirectRow = findRow(p => (p === 'total direct expenses' || p.includes('direct expenses')) && !p.includes('rkme') && !p.includes('%'));
     if (totDirectRow) {
       const totDirect = getNum(totDirectRow);
@@ -3042,13 +3043,25 @@ function extractMetricsFromStatement(stmt) {
     gross_profit = revenue - cost_of_material - direct_labour - manufacturing_expense - overhead_absorption;
   }
 
+  // Other Income (net, including Other Revenue, Rental Income, and Direct Expenses - RKME)
+  const totalOtherIncomeRow = findRow(p => (p === 'total other income' || p.includes('total other income')) && !p.includes('%'));
+  let other_income = 0;
+  if (totalOtherIncomeRow) {
+    other_income = getNum(totalOtherIncomeRow);
+  } else {
+    const otherRevRow = findRow(p => p === 'other revenue' && !p.includes('%'));
+    const rentalRow = findRow(p => p.includes('rental income') && !p.includes('%'));
+    const rkmeRow = findRow(p => p.includes('rkme') && !p.includes('%'));
+    other_income = getNum(otherRevRow) + getNum(rentalRow) - getNum(rkmeRow);
+  }
+
   const opexRow = findRow(p => (p === 'total operating expenses' || p === 'total expenses' || p === 'operating expenses' || p.includes('total operating expense')) && !p.includes('%'));
   const operating_expense = getNum(opexRow);
 
   let pbtRow = findRow(p => (p === 'pbt' || p === 'profit before tax' || p.includes('profit before tax') || p === 'profit / (loss) before tax') && !p.includes('%'));
   let pbt = getNum(pbtRow);
-  if (pbt === 0 && gross_profit !== 0) {
-    pbt = gross_profit - operating_expense;
+  if (pbt === 0 && (gross_profit !== 0 || other_income !== 0)) {
+    pbt = gross_profit + other_income - operating_expense;
   }
 
   const npRow = findRow(p => (p === 'net profit' || p === 'net profit / (loss)' || p.includes('net profit')) && !p.includes('%'));
@@ -3061,6 +3074,7 @@ function extractMetricsFromStatement(stmt) {
     manufacturing_expense,
     overhead_absorption,
     gross_profit,
+    other_income,
     operating_expense,
     pbt,
     net_profit,
@@ -3133,18 +3147,18 @@ const fmtAmount = (v, u) => {
 function ProfitabilityGlanceSection({ filters = {}, currency = 'AED' }) {
   const [criteriaKey, setCriteriaKey] = useState('parent_division');
   const [reportSel, setReportSel]     = useState('All');
-  const [year, setYear]               = useState('2026');
-  const [period, setPeriod]           = useState('Nov-26');
+  const [year, setYear]               = useState(() => getCurrentPeriodInfo().year);
+  const [period, setPeriod]           = useState(() => getCurrentPeriodInfo().label);
   const [unit, setUnit]               = useState('aed'); // 'aed' | 'millions'
   const [filterOptions, setFilterOptions] = useState({});
   const [search, setSearch]           = useState('');
 
-  const [staged, setStaged] = useState({
+  const [staged, setStaged] = useState(() => ({
     criteriaKey: 'parent_division',
     reportSel: 'All',
-    year: '2026',
-    period: 'Jan-26',
-  });
+    year: getCurrentPeriodInfo().year,
+    period: getCurrentPeriodInfo().label,
+  }));
 
   const [rows, setRows]       = useState([]);
   const [loading, setLoading] = useState(false);
@@ -3173,6 +3187,7 @@ function ProfitabilityGlanceSection({ filters = {}, currency = 'AED' }) {
           `Overhead Absorption (${unit === 'millions' ? `${currency} M` : currency})`,
           `Gross Profit (${unit === 'millions' ? `${currency} M` : currency})`,
           'GP %',
+          `Other Income (${unit === 'millions' ? `${currency} M` : currency})`,
           `Operating Expense (${unit === 'millions' ? `${currency} M` : currency})`,
           'Opex %',
           `Net Profit Before Tax (${unit === 'millions' ? `${currency} M` : currency})`,
@@ -3189,6 +3204,7 @@ function ProfitabilityGlanceSection({ filters = {}, currency = 'AED' }) {
             fmtAmount(r.overhead_absorption, unit),
             fmtAmount(r.gross_profit, unit),
             fmtPct(r.gp_pct),
+            fmtAmount(r.other_income, unit),
             fmtAmount(r.operating_expense, unit),
             fmtPct(r.opex_pct),
             fmtAmount(r.pbt, unit),
@@ -3203,6 +3219,7 @@ function ProfitabilityGlanceSection({ filters = {}, currency = 'AED' }) {
             fmtAmount(totals.overhead_absorption, unit),
             fmtAmount(totals.gross_profit, unit),
             fmtPct(totalGpPct),
+            fmtAmount(totals.other_income, unit),
             fmtAmount(totals.operating_expense, unit),
             fmtPct(totalOpexPct),
             fmtAmount(totals.pbt, unit),
@@ -3232,8 +3249,9 @@ function ProfitabilityGlanceSection({ filters = {}, currency = 'AED' }) {
       .then(res => {
         if (cancelled || !res) return;
         setFilterOptions(res);
-        const initYear = res.years?.[0] ? String(res.years[0]) : '2026';
-        const initPeriod = (res.periods && res.periods.length > 0) ? res.periods[res.periods.length - 1] : 'Nov-26';
+        const curInfo = getCurrentPeriodInfo(res);
+        const initYear = res.years?.[0] ? String(res.years[0]) : curInfo.year;
+        const initPeriod = curInfo.label;
         setYear(initYear);
         setPeriod(initPeriod);
         setStaged(s => ({ ...s, year: initYear, period: initPeriod }));
@@ -3248,14 +3266,19 @@ function ProfitabilityGlanceSection({ filters = {}, currency = 'AED' }) {
 
   const periodOptions = useMemo(() => {
     if (filterOptions.periods && filterOptions.periods.length > 0) {
-      return filterOptions.periods.map(p => ({ value: p, label: p }));
+      const opts = filterOptions.periods.map(p => ({ value: p, label: p }));
+      const curInfo = getCurrentPeriodInfo(filterOptions);
+      if (String(staged.year) === curInfo.year && !opts.some(o => o.value === curInfo.label)) {
+        opts.push({ value: curInfo.label, label: curInfo.label });
+      }
+      return opts;
     }
-    const yy = String(staged.year || '2026').slice(2);
+    const yy = String(staged.year || getCurrentPeriodInfo().year).slice(2);
     return MONTHS_SHORT.map(m => ({
       value: `${m}-${yy}`,
       label: `${m}-${yy}`,
     }));
-  }, [staged.year, filterOptions.periods]);
+  }, [staged.year, filterOptions]);
 
   const yearOptions = useMemo(() => {
     if (filterOptions.years && filterOptions.years.length > 0) {
@@ -3314,6 +3337,7 @@ function ProfitabilityGlanceSection({ filters = {}, currency = 'AED' }) {
               overhead_absorption: m.overhead_absorption,
               gross_profit: m.gross_profit,
               gp_pct: m.revenue ? (m.gross_profit / m.revenue) * 100 : 0,
+              other_income: m.other_income,
               operating_expense: m.operating_expense,
               opex_pct: m.revenue ? (m.operating_expense / m.revenue) * 100 : 0,
               pbt: m.pbt,
@@ -3331,6 +3355,7 @@ function ProfitabilityGlanceSection({ filters = {}, currency = 'AED' }) {
               overhead_absorption: 0,
               gross_profit: 0,
               gp_pct: 0,
+              other_income: 0,
               operating_expense: 0,
               opex_pct: 0,
               pbt: 0,
@@ -3377,8 +3402,9 @@ function ProfitabilityGlanceSection({ filters = {}, currency = 'AED' }) {
 
   const handleReset = () => {
     if (loading) return;
-    const defYear = filterOptions.years?.[0] ? String(filterOptions.years[0]) : '2026';
-    const defPeriod = (filterOptions.periods && filterOptions.periods.length > 0) ? filterOptions.periods[filterOptions.periods.length - 1] : 'Nov-26';
+    const curInfo = getCurrentPeriodInfo(filterOptions);
+    const defYear = filterOptions.years?.[0] ? String(filterOptions.years[0]) : curInfo.year;
+    const defPeriod = curInfo.label;
     const def = { criteriaKey: 'parent_division', reportSel: 'All', year: defYear, period: defPeriod };
     setStaged(def);
     fetchData(def.criteriaKey, def.reportSel, def.year, def.period);
@@ -3397,9 +3423,10 @@ function ProfitabilityGlanceSection({ filters = {}, currency = 'AED' }) {
     manufacturing_expense: acc.manufacturing_expense + (r.manufacturing_expense || 0),
     overhead_absorption:   acc.overhead_absorption   + (r.overhead_absorption || 0),
     gross_profit:          acc.gross_profit          + (r.gross_profit || 0),
+    other_income:          acc.other_income          + (r.other_income || 0),
     operating_expense:     acc.operating_expense     + (r.operating_expense || 0),
     pbt:                   acc.pbt                   + (r.pbt || 0),
-  }), { revenue: 0, cost_of_material: 0, direct_labour: 0, manufacturing_expense: 0, overhead_absorption: 0, gross_profit: 0, operating_expense: 0, pbt: 0 }),
+  }), { revenue: 0, cost_of_material: 0, direct_labour: 0, manufacturing_expense: 0, overhead_absorption: 0, gross_profit: 0, other_income: 0, operating_expense: 0, pbt: 0 }),
   [displayRows]);
 
   const totalGpPct   = totals.revenue ? (totals.gross_profit     / totals.revenue) * 100 : 0;
@@ -3649,7 +3676,7 @@ function ProfitabilityGlanceSection({ filters = {}, currency = 'AED' }) {
                     </div>
                   </div>
                 )}
-                <ScrollTable minWidth={1180}>
+                <ScrollTable minWidth={1280}>
                 <thead>
                   <tr>
                     <TH style={{ minWidth: 200 }}>
@@ -3691,6 +3718,11 @@ function ProfitabilityGlanceSection({ filters = {}, currency = 'AED' }) {
                     </TH>
                     <TH align="right">GP %</TH>
                     <TH align="right">
+                      <span style={{ whiteSpace: 'nowrap' }}>Other</span>
+                      <br />
+                      <span style={{ whiteSpace: 'nowrap' }}>Income</span>
+                    </TH>
+                    <TH align="right">
                       <span style={{ whiteSpace: 'nowrap' }}>Operating</span>
                       <br />
                       <span style={{ whiteSpace: 'nowrap' }}>Expense</span>
@@ -3724,6 +3756,7 @@ function ProfitabilityGlanceSection({ filters = {}, currency = 'AED' }) {
                       <TD align="right" color={r.overhead_absorption < 0 ? "#dc2626" : undefined}>{fmtAmount(r.overhead_absorption, unit)}</TD>
                       <TD align="right" color={r.gross_profit < 0 ? "#dc2626" : undefined} bold={r.gross_profit < 0}>{fmtAmount(r.gross_profit, unit)}</TD>
                       <TD align="right" color={r.gp_pct < 0 ? "#dc2626" : "#2563eb"} bold>{fmtPct(r.gp_pct)}</TD>
+                      <TD align="right" color={r.other_income < 0 ? "#dc2626" : (r.other_income > 0 ? "#0f766e" : undefined)}>{fmtAmount(r.other_income, unit)}</TD>
                       <TD align="right">{fmtAmount(r.operating_expense, unit)}</TD>
                       <TD align="right" color="#2563eb" bold>{fmtPct(r.opex_pct)}</TD>
                       <TD align="right" color={r.pbt >= 0 ? '#10b981' : '#dc2626'} bold>{fmtAmount(r.pbt, unit)}</TD>
@@ -3742,6 +3775,7 @@ function ProfitabilityGlanceSection({ filters = {}, currency = 'AED' }) {
                       <TF align="right" bold color={totals.overhead_absorption < 0 ? "#dc2626" : "#1e40af"}>{fmtAmount(totals.overhead_absorption, unit)}</TF>
                       <TF align="right" bold color={totals.gross_profit < 0 ? "#dc2626" : "#1e40af"}>{fmtAmount(totals.gross_profit, unit)}</TF>
                       <TF align="right" bold color={totalGpPct < 0 ? "#dc2626" : "#1e40af"}>{fmtPct(totalGpPct)}</TF>
+                      <TF align="right" bold color={totals.other_income < 0 ? "#dc2626" : "#1e40af"}>{fmtAmount(totals.other_income, unit)}</TF>
                       <TF align="right" bold color="#1e40af">{fmtAmount(totals.operating_expense, unit)}</TF>
                       <TF align="right" bold color="#1e40af">{fmtPct(totalOpexPct)}</TF>
                       <TF align="right" bold color={totals.pbt < 0 ? "#dc2626" : (totals.pbt > 0 ? "#10b981" : "#1e40af")}>{fmtAmount(totals.pbt, unit)}</TF>

@@ -1129,7 +1129,7 @@ export default function KeyFinancialParameters({
 
                 {/* Right controls */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-                    {/* PTD / YTD Toggle Button Group */}
+                    {/* MTD / YTD Toggle Button Group */}
                     <div style={{
                         display: 'inline-flex',
                         background: '#ffffff',
@@ -1153,7 +1153,7 @@ export default function KeyFinancialParameters({
                                 transition: 'all 0.15s ease',
                             }}
                         >
-                            PTD
+                            MTD
                         </button>
                         <button
                             type="button"
@@ -1246,7 +1246,7 @@ export default function KeyFinancialParameters({
                 </div>
             </div>
 
-            {/* ── FILTERS ROW (BELOW PTD/YTD SELECTION) ── */}
+            {/* ── FILTERS ROW (BELOW MTD/YTD SELECTION) ── */}
             <div style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',

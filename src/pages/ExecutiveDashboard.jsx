@@ -24,7 +24,7 @@ import {
     exportExecTwcPdf 
 } from '../api/executiveDashboardApi';
 import {
-    getLatestClosedPeriodInfo,
+    getCurrentPeriodInfo,
     getYtdAsOfDateForYear,
     MONTHS_SHORT,
     parsePeriodOption,
@@ -585,7 +585,7 @@ function ProfitabilityRegionChart({ data = [], currency = 'AED' }) {
     );
 }
 
-const resolveLatestDateFromFilterOptions = (options) => getLatestClosedPeriodInfo(options).asOfDate;
+const resolveLatestDateFromFilterOptions = (options) => getCurrentPeriodInfo(options).asOfDate;
 
 export default function ExecutiveDashboard() {
     const navigate = useNavigate();
@@ -599,7 +599,7 @@ export default function ExecutiveDashboard() {
 
     // ── Filter state ──
     const [filters, setFilters] = useState(() => {
-        const initialDate = getLatestClosedPeriodInfo().asOfDate;
+        const initialDate = getCurrentPeriodInfo().asOfDate;
         return {
             as_of_date: initialDate,
             as_on_date: initialDate,
@@ -650,7 +650,7 @@ export default function ExecutiveDashboard() {
 
             const pUpper = pStr.toUpperCase().trim();
             const periodArrStr = Array.isArray(applied.period) ? applied.period.join(' ').toUpperCase() : '';
-            const yr = applied?.year || (appliedFilters.as_of_date ? appliedFilters.as_of_date.slice(0, 4) : getLatestClosedPeriodInfo(filterOptions).year);
+            const yr = applied?.year || (appliedFilters.as_of_date ? appliedFilters.as_of_date.slice(0, 4) : getCurrentPeriodInfo(filterOptions).year);
 
             if (pUpper === 'YTD' || pUpper.includes('YTD') || periodArrStr.includes('YTD')) {
                 periodTypeVal = 'YTD';

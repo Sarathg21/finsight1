@@ -12,7 +12,7 @@ import {
 } from "../../api/opexApi";
 import {
     buildPeriodDropdownMonths,
-    getLatestClosedPeriodInfo,
+    getCurrentPeriodInfo,
     parsePeriodOption,
 } from "../../utils/periodUtils";
 
@@ -131,13 +131,13 @@ function resolveDefaultYearAndPeriod(options = {}, enableYtdFullYear = false) {
     const firstYear = years.length ? String(getOptionValue(years[0])) : "";
 
     if (enableYtdFullYear) {
-        const closedInfo = getLatestClosedPeriodInfo(options);
-        const resolvedYear = years.some((y) => String(getOptionValue(y)) === closedInfo.year)
-            ? closedInfo.year
-            : (firstYear || closedInfo.year);
+        const currentInfo = getCurrentPeriodInfo(options);
+        const resolvedYear = years.some((y) => String(getOptionValue(y)) === currentInfo.year)
+            ? currentInfo.year
+            : (firstYear || currentInfo.year);
         return {
             year: resolvedYear,
-            period: closedInfo.label,
+            period: currentInfo.label,
         };
     }
 
@@ -3065,8 +3065,8 @@ export default function OpexFilters({
                 }
             >
                 {enableYtdFullYear ? (() => {
-                    /* Native <select> dropdown dynamically built from backend periods (includes Dec when returned) */
-                    const yr = selectedFilters.year || getLatestClosedPeriodInfo(options).year;
+                    /* Native <select> dropdown dynamically built from backend periods (includes present month) */
+                    const yr = selectedFilters.year || getCurrentPeriodInfo(options).year;
                     const MONTHS = buildPeriodDropdownMonths(options.periods, yr);
                     const currentVal = (() => {
                         const p = selectedFilters.period;
