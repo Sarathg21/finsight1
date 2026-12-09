@@ -11,6 +11,7 @@ import PLComparisonCard from '../components/Charts/PLComparisonCard';
 import KeyFinancialParameters from '../components/KeyFinancialParameters';
 import Filters from '../components/Filters/Filters';
 import KpiInfoTooltip from '../components/Common/KpiInfoTooltip';
+import DataEntryBanner from '../components/Common/DataEntryBanner';
 import { getKpiTooltip } from '../data/kpiTooltipData';
 import { getOpexFilterOptions } from '../api/opexApi';
 import { fetchPLStatement, fetchPLComparison, fetchPLTrend } from '../services/plApi';
@@ -1490,6 +1491,23 @@ export default function ExecutiveDashboard() {
                     0% { background-position: 200% 0; }
                     100% { background-position: -200% 0; }
                 }
+                @keyframes execDataEntryBlink {
+                    0%, 100% {
+                        opacity: 1;
+                        transform: scale(1);
+                        box-shadow: 0 4px 16px rgba(185, 28, 28, 0.48), 0 0 0 0 rgba(220, 38, 38, 0.5);
+                    }
+                    50% {
+                        opacity: 0.42;
+                        transform: scale(0.985);
+                        box-shadow: 0 2px 10px rgba(185, 28, 28, 0.25), 0 0 0 8px rgba(220, 38, 38, 0);
+                    }
+                }
+                @media (prefers-reduced-motion: reduce) {
+                    .exec-data-entry-banner-wrap .data-entry-in-progress-banner {
+                        animation: none !important;
+                    }
+                }
             `}</style>
             
             {/* Page Header */}
@@ -1532,6 +1550,14 @@ export default function ExecutiveDashboard() {
                     <span>Updating Executive Dashboard metrics...</span>
                 </div>
             )}
+
+            {/* DATA ENTRY IS IN PROGRESS BANNER */}
+            <div className="exec-data-entry-banner-wrap">
+                <DataEntryBanner
+                    period={appliedFilters.as_of_date}
+                    style={{ animation: 'execDataEntryBlink 1.1s ease-in-out infinite' }}
+                />
+            </div>
 
             {/* 2. KPI CARDS */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 10, marginBottom: 20 }}>
