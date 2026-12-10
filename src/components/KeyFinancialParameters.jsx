@@ -238,7 +238,7 @@ export default function KeyFinancialParameters({
         }
     }, [initialFilters.as_of_date, initialFilters.as_on_date, initialFilters.legal_group_id, initialFilters.legal_entity_id, initialFilters.parent_division_id, initialFilters.subdivision_id]);
 
-    // Backend cascading via /api/opex/filter-options to accurately scope children
+    // Backend cascading via /api/opex/filter-options without shrinking a dropdown's own selectable list
     useEffect(() => {
         let active = true;
         const lgIds = resolveSelectedIds(selectedLegalGroup, filterOptions.legal_groups);
@@ -252,39 +252,48 @@ export default function KeyFinancialParameters({
             return;
         }
 
-        const params = {};
-        if (lgIds && lgIds.length > 0) params.legal_group_id = lgIds;
-        if (leIds && leIds.length > 0) params.legal_entity_id = leIds;
-        if (pdIds && pdIds.length > 0) params.parent_division_id = pdIds;
-
-        getOpexFilterOptions(params)
-            .then(res => {
-                if (!active || !res) return;
+        const runCascade = async () => {
+            try {
+                // Scope entities by Legal Group only so selecting an entity doesn't collapse its list to 1 item ("All")
                 if (lgIds && lgIds.length > 0) {
-                    if (res.legal_entities) setCascadedEntities(res.legal_entities);
+                    const resLg = await getOpexFilterOptions({ legal_group_id: lgIds });
+                    if (!active) return;
+                    if (resLg?.legal_entities) setCascadedEntities(resLg.legal_entities);
+                    if (!leIds && resLg?.parent_divisions) setCascadedParentDivisions(resLg.parent_divisions);
+                    if (!leIds && !pdIds && resLg?.subdivisions) setCascadedSubdivisions(resLg.subdivisions);
                 } else {
                     setCascadedEntities(filterOptions.legal_entities || []);
                 }
 
+                // Scope parent divisions by Group + Entity only (omit parent_division_id so selecting 1 division doesn't show "All")
                 if (leIds && leIds.length > 0) {
-                    if (res.parent_divisions) setCascadedParentDivisions(res.parent_divisions);
-                } else if (lgIds && lgIds.length > 0) {
-                    if (res.parent_divisions) setCascadedParentDivisions(res.parent_divisions);
-                } else {
+                    const pdParams = { legal_entity_id: leIds };
+                    if (lgIds && lgIds.length > 0) pdParams.legal_group_id = lgIds;
+                    const resLe = await getOpexFilterOptions(pdParams);
+                    if (!active) return;
+                    if (resLe?.parent_divisions) setCascadedParentDivisions(resLe.parent_divisions);
+                    if (!pdIds && resLe?.subdivisions) setCascadedSubdivisions(resLe.subdivisions);
+                } else if (!lgIds) {
                     setCascadedParentDivisions(filterOptions.parent_divisions || []);
                 }
 
+                // Scope subdivisions by Group + Entity + Parent Division
                 if (pdIds && pdIds.length > 0) {
-                    if (res.subdivisions) setCascadedSubdivisions(res.subdivisions);
-                } else if (leIds && leIds.length > 0) {
-                    if (res.subdivisions) setCascadedSubdivisions(res.subdivisions);
-                } else {
+                    const sdParams = { parent_division_id: pdIds };
+                    if (lgIds && lgIds.length > 0) sdParams.legal_group_id = lgIds;
+                    if (leIds && leIds.length > 0) sdParams.legal_entity_id = leIds;
+                    const resPd = await getOpexFilterOptions(sdParams);
+                    if (!active) return;
+                    if (resPd?.subdivisions) setCascadedSubdivisions(resPd.subdivisions);
+                } else if (!lgIds && !leIds) {
                     setCascadedSubdivisions(filterOptions.subdivisions || []);
                 }
-            })
-            .catch(err => {
+            } catch (err) {
                 console.error('[KeyFinancialParameters] Failed to cascade filter options:', err);
-            });
+            }
+        };
+
+        runCascade();
 
         return () => { active = false; };
     }, [selectedLegalGroup, selectedLegalEntity, selectedParentDivision, filterOptions]);
@@ -340,9 +349,13 @@ export default function KeyFinancialParameters({
         const pyAsOfDate = `${pyYNum}-${mObj.num}-${String(pyLastDay).padStart(2, '0')}`;
         const pyLabel = `YTD ${mObj.code} ${pyYNum}`;
 
+        // Month number needed for strict parent period alignment
+        const monthNum = mObj.num;
+
         return {
             year: yearStr,
             monthCode: mObj.code,
+            monthNum,
             periodName,
             asOfDate,
             prevPeriodName,
@@ -400,8 +413,23 @@ export default function KeyFinancialParameters({
 
         const hierarchy = getHierarchyFilterParams();
         const hasCustomHierarchy = Boolean(hierarchy.legalGroupId || hierarchy.legalEntityId || hierarchy.parentDivisionId || hierarchy.subdivisionId);
-        const canReuseParentPl = parentPlStatement && !hasCustomHierarchy;
-        const canReuseParentTwc = Array.isArray(parentTwcTrend) && parentTwcTrend.length > 0 && !hasCustomHierarchy;
+        const parentAsOf = String(initialFilters.as_of_date || initialFilters.as_on_date || '');
+        const matchesParentPeriod = parentAsOf.slice(0, 7) === `${dateMeta.year}-${dateMeta.monthNum}`;
+        const matchesParentCurrency = !parentKpis?.reporting_currency || parentKpis.reporting_currency === (currency || 'AED');
+        const canReuseParentPl = Boolean(parentPlStatement && !hasCustomHierarchy && matchesParentPeriod && matchesParentCurrency);
+        // Never reuse chart-formatted parentTwcTrend (already scaled to Millions and missing DSO/DIO/DPO)
+
+        // Reset derived datasets immediately on filter change so failed/empty calls never retain stale rows
+        setPlCurrentRows([]);
+        setPlPrevRows([]);
+        setPlPyRows([]);
+        setTwcTrendRows([]);
+        setFpCurrent({});
+        setFpPrev({});
+        setFpPy({});
+        setKpisCurrent({});
+        setKpisPrev({});
+        setKpisPy({});
 
         const p1 = canReuseParentPl
             ? Promise.resolve(parentPlStatement)
@@ -428,12 +456,10 @@ export default function KeyFinancialParameters({
             }).catch(() => null)
             : Promise.resolve(null);
 
-        const p7 = canReuseParentTwc
-            ? Promise.resolve({ data: { rows: parentTwcTrend } })
-            : getExecTwcTrend({
-                months: 14,
-                ...hierarchy,
-            }).catch(() => null);
+        const p7 = getExecTwcTrend({
+            months: 14,
+            ...hierarchy,
+        }).catch(() => null);
 
         // Financial position / Balance sheet data is currently available starting from year 2026
         const isFpDateAvailable = (dStr) => {
@@ -442,33 +468,44 @@ export default function KeyFinancialParameters({
             return yr >= 2026;
         };
 
-        const p8 = isFpDateAvailable(dateMeta.asOfDate)
-            ? getFinancialPositionKpis({
-                calendar_date: dateMeta.asOfDate,
-                currency: currency || 'AED',
-                ...hierarchy,
-            }).catch(() => null)
-            : Promise.resolve(null);
+        const fpPromise = (async () => {
+            const resFpCur = isFpDateAvailable(dateMeta.asOfDate)
+                ? await getFinancialPositionKpis({
+                    calendar_date: dateMeta.asOfDate,
+                    currency: currency || 'AED',
+                    ...hierarchy,
+                }).catch(() => null)
+                : null;
 
-        const p9 = isFpDateAvailable(dateMeta.prevAsOfDate)
-            ? getFinancialPositionKpis({
-                calendar_date: dateMeta.prevAsOfDate,
-                currency: currency || 'AED',
-                ...hierarchy,
-            }).catch(() => null)
-            : Promise.resolve(null);
+            // Pass the current period's effective reporting cutoff to comparative FP KPI requests
+            const fpCurPayload = resFpCur?.data || resFpCur || null;
+            const fpCutoff = fpCurPayload?.audit?.non_aging_report_cutoff_date || null;
 
-        const p10 = (periodType === 'YTD' && isFpDateAvailable(dateMeta.pyAsOfDate))
-            ? getFinancialPositionKpis({
-                calendar_date: dateMeta.pyAsOfDate,
-                currency: currency || 'AED',
-                ...hierarchy,
-            }).catch(() => null)
-            : Promise.resolve(null);
+            const [resFpPrev, resFpPy] = await Promise.all([
+                isFpDateAvailable(dateMeta.prevAsOfDate)
+                    ? getFinancialPositionKpis({
+                        calendar_date: dateMeta.prevAsOfDate,
+                        currency: currency || 'AED',
+                        ...(fpCutoff ? { report_cutoff_date: fpCutoff } : {}),
+                        ...hierarchy,
+                    }).catch(() => null)
+                    : Promise.resolve(null),
+                (periodType === 'YTD' && isFpDateAvailable(dateMeta.pyAsOfDate))
+                    ? getFinancialPositionKpis({
+                        calendar_date: dateMeta.pyAsOfDate,
+                        currency: currency || 'AED',
+                        ...(fpCutoff ? { report_cutoff_date: fpCutoff } : {}),
+                        ...hierarchy,
+                    }).catch(() => null)
+                    : Promise.resolve(null),
+            ]);
+
+            return [resFpCur, resFpPrev, resFpPy];
+        })();
 
         // Core financial statements and metrics
-        Promise.all([p1, p2, p3, p7, p8, p9, p10])
-            .then(([resPlCur, resPlPrev, resPlPy, resTwc, resFpCur, resFpPrev, resFpPy]) => {
+        Promise.all([p1, p2, p3, p7, fpPromise])
+            .then(([resPlCur, resPlPrev, resPlPy, resTwc, [resFpCur, resFpPrev, resFpPy]]) => {
                 if (!active) return;
 
                 setPlCurrentRows(Array.isArray(resPlCur) ? resPlCur : (resPlCur?.data || resPlCur?.rows || []));
@@ -476,9 +513,7 @@ export default function KeyFinancialParameters({
                 setPlPyRows(Array.isArray(resPlPy) ? resPlPy : (resPlPy?.data || resPlPy?.rows || []));
 
                 const twcRows = resTwc?.data?.rows || resTwc?.rows || resTwc?.data || (Array.isArray(resTwc) ? resTwc : []);
-                if (twcRows.length > 0) {
-                    setTwcTrendRows(twcRows);
-                }
+                setTwcTrendRows(Array.isArray(twcRows) ? twcRows : []);
 
                 setFpCurrent(resFpCur?.data || resFpCur || {});
                 setFpPrev(resFpPrev?.data || resFpPrev || {});
@@ -492,65 +527,101 @@ export default function KeyFinancialParameters({
                 }
             });
 
-        // Background fetch for kpis fallback only if parent didn't provide them
-        const hasParentKpis = parentKpis && (parentKpis.kpis || parentKpis.data || Object.keys(parentKpis).length > 0) && !hasCustomHierarchy;
+        // Background fetch for Executive KPIs; pass effective reporting cutoff to comparative previous-month request
+        const loadPrevExecKpis = (execCutoff) => {
+            const prevPeriodMatchesParent =
+                String(parentPrevKpis?.as_of_date || '').slice(0, 7) === dateMeta.prevAsOfDate.slice(0, 7) &&
+                (!parentPrevKpis?.reporting_currency || parentPrevKpis.reporting_currency === (currency || 'AED')) &&
+                (!parentPrevKpis?.period_type || parentPrevKpis.period_type === periodType) &&
+                (!execCutoff || parentPrevKpis?.diagnostics?.non_aging_report_cutoff_date === execCutoff);
+            const hasParentPrev = Boolean(
+                parentPrevKpis &&
+                (parentPrevKpis.kpis || parentPrevKpis.data || Object.keys(parentPrevKpis).length > 0) &&
+                !hasCustomHierarchy &&
+                periodType === 'PTD' &&
+                prevPeriodMatchesParent
+            );
+            if (hasParentPrev) {
+                setKpisPrev(parentPrevKpis);
+                return;
+            }
+            getExecKpis({
+                as_of_date: dateMeta.prevAsOfDate,
+                period_type: periodType,
+                ...(execCutoff ? { report_cutoff_date: execCutoff } : {}),
+                ...hierarchy,
+            })
+                .then(res => { if (active) setKpisPrev(res || {}); })
+                .catch(() => { if (active) setKpisPrev({}); });
+        };
+
+        const hasParentKpis = Boolean(
+            parentKpis &&
+            (parentKpis.kpis || parentKpis.data || Object.keys(parentKpis).length > 0) &&
+            !hasCustomHierarchy &&
+            matchesParentPeriod &&
+            matchesParentCurrency &&
+            (!parentKpis.period_type || parentKpis.period_type === periodType)
+        );
         if (!hasParentKpis) {
             getExecKpis({ as_of_date: dateMeta.asOfDate, period_type: periodType, ...hierarchy })
-                .then(res => { if (active && res) setKpisCurrent(res); })
-                .catch(() => {});
+                .then(res => {
+                    if (!active) return;
+                    setKpisCurrent(res || {});
+                    const execCutoff = res?.diagnostics?.non_aging_report_cutoff_date || null;
+                    loadPrevExecKpis(execCutoff);
+                })
+                .catch(() => {
+                    if (!active) return;
+                    setKpisCurrent({});
+                    loadPrevExecKpis(null);
+                });
         } else {
             setKpisCurrent(parentKpis);
-        }
-
-        const hasParentPrev = parentPrevKpis && (parentPrevKpis.kpis || parentPrevKpis.data || Object.keys(parentPrevKpis).length > 0) && !hasCustomHierarchy && periodType === 'PTD';
-        if (hasParentPrev) {
-            setKpisPrev(parentPrevKpis);
-        } else {
-            getExecKpis({ as_of_date: dateMeta.prevAsOfDate, period_type: periodType, ...hierarchy })
-                .then(res => { if (active && res) setKpisPrev(res); })
-                .catch(() => {});
+            const execCutoff = parentKpis?.diagnostics?.non_aging_report_cutoff_date || null;
+            loadPrevExecKpis(execCutoff);
         }
 
         return () => { active = false; };
-    }, [dateMeta, periodType, selectedLegalGroup, selectedLegalEntity, selectedParentDivision, selectedSubdivision, currency, filterOptionsReady, parentPlStatement, parentTwcTrend, parentKpiReady]);
+    }, [dateMeta, periodType, selectedLegalGroup, selectedLegalEntity, selectedParentDivision, selectedSubdivision, currency, filterOptionsReady, parentPlStatement, parentKpis, parentPrevKpis, parentKpiReady, initialFilters.as_of_date, initialFilters.as_on_date]);
 
-    // Helper to find TWC trend row by period code (e.g. "2026-09" or "2026-08")
+    // Helper to find TWC trend row strictly by year + month (never match wrong year or tail record)
     const getTwcRowByMonth = (yearVal, monthCode) => {
-        const mObj = MONTHS_LIST.find(m => m.code.toLowerCase() === monthCode.toLowerCase());
+        const mObj = MONTHS_LIST.find(m => m.code.toLowerCase() === String(monthCode || '').toLowerCase());
         if (!mObj || !Array.isArray(twcTrendRows) || !twcTrendRows.length) return null;
         const targetLabel = `${yearVal}-${mObj.num}`;
         const shortLabel = `${mObj.code} ${String(yearVal).slice(2)}`;
-        return twcTrendRows.find(r => 
-            r.month_label === targetLabel || 
+        return twcTrendRows.find(r =>
+            r.month_label === targetLabel ||
             (String(r.year) === String(yearVal) && String(r.month) === String(parseInt(mObj.num, 10))) ||
-            r.month === shortLabel ||
-            (typeof r.month === 'string' && r.month.toLowerCase().includes(mObj.code.toLowerCase()))
+            String(r.month || '').toLowerCase() === shortLabel.toLowerCase()
         ) || null;
     };
 
-    // Build the 22 rows dynamically
+    // Build the financial parameter rows dynamically
     const tableData = useMemo(() => {
         const isYtd = periodType === 'YTD';
 
-        // 1. Profitability Helpers
-        const findPl = (rows, matchStr) => {
+        // 1. Profitability Helpers (exact normalized match to P&L Statement particulars)
+        const findPl = (rows, matchStr, { allowPct = false } = {}) => {
             if (!Array.isArray(rows)) return null;
             const matches = Array.isArray(matchStr) ? matchStr : [matchStr];
             for (const m of matches) {
-                const mLower = m.toLowerCase();
+                const mLower = m.toLowerCase().trim();
                 const found = rows.find(r => {
-                    const p = String(r.particulars || r.name || r.label || '').toLowerCase();
-                    return !p.includes('%') && (p === mLower || p.includes(mLower));
+                    const p = String(r.particulars || r.name || r.label || '').toLowerCase().trim();
+                    if (!allowPct && p.includes('%')) return false;
+                    return p === mLower;
                 });
                 if (found) return found;
             }
             return null;
         };
 
-        const getPlVals = (matchStr) => {
-            const cur = findPl(plCurrentRows, matchStr);
-            const prev = findPl(plPrevRows, matchStr);
-            const py = findPl(plPyRows, matchStr);
+        const getPlVals = (matchStr, options = {}) => {
+            const cur = findPl(plCurrentRows, matchStr, options);
+            const prev = findPl(plPrevRows, matchStr, options);
+            const py = findPl(plPyRows, matchStr, options);
 
             const targetVal = isYtd ? cur?.target_ytd : cur?.target_ptd;
             const actualVal = isYtd ? cur?.current_ytd : cur?.current_ptd;
@@ -560,54 +631,10 @@ export default function KeyFinancialParameters({
             return { targetVal, actualVal, prevVal, pyVal };
         };
 
-        const getCostOfMaterialPctVals = () => {
-            const computePct = (periodKey) => {
-                const com = parseNum(getPlVals('Cost of Material')[periodKey]);
-                const rv = parseNum(getPlVals('Total Revenue')[periodKey]);
-                return (rv && rv !== 0 && com != null) ? (com / rv) * 100 : null;
-            };
-
-            return {
-                actualVal: computePct('actualVal'),
-                targetVal: computePct('targetVal'),
-                prevVal: computePct('prevVal'),
-                pyVal: isYtd ? computePct('pyVal') : null,
-            };
-        };
-
-        const getDirectLabourVals = () => {
-            const pl = getPlVals(['Direct Labour', 'Direct Labor', 'Labour', 'Labor']);
-
-            const computeLabour = (periodKey) => {
-                const plVal = pl[periodKey];
-                if (plVal !== undefined && plVal !== null) return plVal;
-
-                // Reconciled fallback: Revenue - Cost of Material - Mfg Overhead - OH Absorption - Gross Profit
-                const rv = parseNum(getPlVals('Total Revenue')[periodKey]);
-                const com = parseNum(getPlVals('Cost of Material')[periodKey]);
-                const mfg = parseNum(getPlVals('Manufacturing')[periodKey]);
-                const abs = parseNum(getPlVals('Overhead Absorption')[periodKey]) || 0;
-                const gp = parseNum(getPlVals('Gross Profit')[periodKey]);
-
-                if (rv != null && com != null && mfg != null && gp != null) {
-                    const diff = rv - com - mfg - abs - gp;
-                    return diff > 0 ? diff : null;
-                }
-                return null;
-            };
-
-            return {
-                actualVal: computeLabour('actualVal'),
-                targetVal: computeLabour('targetVal'),
-                prevVal: computeLabour('prevVal'),
-                pyVal: isYtd ? computeLabour('pyVal') : null,
-            };
-        };
-
-        // 2. Working Capital Helpers
-        const curTwcRow = getTwcRowByMonth(dateMeta.year, dateMeta.monthCode) || twcTrendRows[twcTrendRows.length - 1];
+        // 2. Working Capital Helpers (strict year+month match; return null when unavailable)
+        const curTwcRow = getTwcRowByMonth(dateMeta.year, dateMeta.monthCode);
         const prevTwcParts = dateMeta.prevMonthLabel.split(' ');
-        const prevTwcRow = getTwcRowByMonth(prevTwcParts[1], prevTwcParts[0]) || (twcTrendRows.length > 1 ? twcTrendRows[twcTrendRows.length - 2] : null);
+        const prevTwcRow = getTwcRowByMonth(prevTwcParts[1], prevTwcParts[0]);
         const pyTwcRow = isYtd ? getTwcRowByMonth(String(parseInt(dateMeta.year, 10) - 1), dateMeta.monthCode) : null;
 
         // 3. FP KPIs Helpers
@@ -624,7 +651,7 @@ export default function KeyFinancialParameters({
                 unit: 'AED M',
                 isDays: false,
                 isLowerBetter: false,
-                ...getPlVals('Total Revenue'),
+                ...getPlVals(['Total Revenue', 'Revenue from Sale of Goods & Services']),
             },
             {
                 id: 2,
@@ -643,7 +670,7 @@ export default function KeyFinancialParameters({
                 isDays: false,
                 isPct: true,
                 isLowerBetter: true,
-                ...getCostOfMaterialPctVals(),
+                ...getPlVals('Cost of Material %', { allowPct: true }),
             },
             {
                 id: 2.2,
@@ -652,7 +679,7 @@ export default function KeyFinancialParameters({
                 unit: 'AED M',
                 isDays: false,
                 isLowerBetter: true,
-                ...getDirectLabourVals(),
+                ...getPlVals(['Direct Labour', 'Direct Labor']),
             },
             {
                 id: 3,
@@ -661,7 +688,7 @@ export default function KeyFinancialParameters({
                 unit: 'AED M',
                 isDays: false,
                 isLowerBetter: true,
-                ...getPlVals('Manufacturing'),
+                ...getPlVals(['Manufacturing / Direct Overheads', 'Manufacturing Overheads']),
             },
             {
                 id: 4,
@@ -689,31 +716,16 @@ export default function KeyFinancialParameters({
                 isDays: false,
                 isPct: true,
                 isLowerBetter: false,
-                // GP% = (Gross Profit / Revenue) * 100
-                actualVal: (() => {
-                    const gp = getPlVals('Gross Profit');
-                    const rv = getPlVals('Total Revenue');
-                    const a = parseNum(gp.actualVal); const r = parseNum(rv.actualVal);
-                    return (r && r !== 0) ? (a / r) * 100 : null;
-                })(),
-                targetVal: (() => {
-                    const gp = getPlVals('Gross Profit');
-                    const rv = getPlVals('Total Revenue');
-                    const a = parseNum(gp.targetVal); const r = parseNum(rv.targetVal);
-                    return (r && r !== 0) ? (a / r) * 100 : null;
-                })(),
-                prevVal: (() => {
-                    const gp = getPlVals('Gross Profit');
-                    const rv = getPlVals('Total Revenue');
-                    const a = parseNum(gp.prevVal); const r = parseNum(rv.prevVal);
-                    return (r && r !== 0) ? (a / r) * 100 : null;
-                })(),
-                pyVal: (() => {
-                    const gp = getPlVals('Gross Profit');
-                    const rv = getPlVals('Total Revenue');
-                    const a = parseNum(gp.pyVal); const r = parseNum(rv.pyVal);
-                    return (r && r !== 0) ? (a / r) * 100 : null;
-                })(),
+                ...getPlVals('Gross Profit %', { allowPct: true }),
+            },
+            {
+                id: 5.2,
+                category: 'Profitability',
+                param: 'Total Other Income',
+                unit: 'AED M',
+                isDays: false,
+                isLowerBetter: false,
+                ...getPlVals('Total Other Income'),
             },
             {
                 id: 6,
@@ -723,6 +735,24 @@ export default function KeyFinancialParameters({
                 isDays: false,
                 isLowerBetter: true,
                 ...getPlVals('Total Operating Expenses'),
+            },
+            {
+                id: 6.1,
+                category: 'Profitability',
+                param: 'Profit Before Tax',
+                unit: 'AED M',
+                isDays: false,
+                isLowerBetter: false,
+                ...getPlVals(['PBT', 'Profit Before Tax']),
+            },
+            {
+                id: 6.2,
+                category: 'Profitability',
+                param: 'Tax Expense',
+                unit: 'AED M',
+                isDays: false,
+                isLowerBetter: true,
+                ...getPlVals('Tax Expense'),
             },
             {
                 id: 7,
@@ -741,31 +771,7 @@ export default function KeyFinancialParameters({
                 isDays: false,
                 isPct: true,
                 isLowerBetter: false,
-                // NP% = (Net Profit / Revenue) * 100
-                actualVal: (() => {
-                    const np = getPlVals('Net Profit');
-                    const rv = getPlVals('Total Revenue');
-                    const a = parseNum(np.actualVal); const r = parseNum(rv.actualVal);
-                    return (r && r !== 0) ? (a / r) * 100 : null;
-                })(),
-                targetVal: (() => {
-                    const np = getPlVals('Net Profit');
-                    const rv = getPlVals('Total Revenue');
-                    const a = parseNum(np.targetVal); const r = parseNum(rv.targetVal);
-                    return (r && r !== 0) ? (a / r) * 100 : null;
-                })(),
-                prevVal: (() => {
-                    const np = getPlVals('Net Profit');
-                    const rv = getPlVals('Total Revenue');
-                    const a = parseNum(np.prevVal); const r = parseNum(rv.prevVal);
-                    return (r && r !== 0) ? (a / r) * 100 : null;
-                })(),
-                pyVal: (() => {
-                    const np = getPlVals('Net Profit');
-                    const rv = getPlVals('Total Revenue');
-                    const a = parseNum(np.pyVal); const r = parseNum(rv.pyVal);
-                    return (r && r !== 0) ? (a / r) * 100 : null;
-                })(),
+                ...getPlVals('Net Profit %', { allowPct: true }),
             },
 
                         // ================= WORKING CAPITAL =================
@@ -978,7 +984,7 @@ export default function KeyFinancialParameters({
     const CATEGORIES = [
         {
             name: 'Profitability',
-            count: 11,
+            count: 14,
             bg: '#eff6ff',
             text: '#1e40af',
             icon: BarChart3,
@@ -1463,7 +1469,7 @@ export default function KeyFinancialParameters({
                                     </td>
 
                                     {/* Parameter Name */}
-                                    <td style={{ ...tdStyle, fontWeight: (row.id === 1 || row.id === 5 || row.id === 5.1 || row.id === 7 || row.id === 7.1 || row.id === 8 || row.id === 18 || row.id === 19 || row.isPct) ? 800 : 600, color: '#1e293b' }}>
+                                    <td style={{ ...tdStyle, fontWeight: (row.id === 1 || row.id === 5 || row.id === 5.1 || row.id === 6.1 || row.id === 7 || row.id === 7.1 || row.id === 8 || row.id === 18 || row.id === 19 || row.isPct) ? 800 : 600, color: '#1e293b' }}>
                                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
                                             {row.param}
                                             {KFP_TOOLTIP_KEY_MAP[row.param] && (

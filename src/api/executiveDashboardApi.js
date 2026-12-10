@@ -202,6 +202,7 @@ export function buildHierarchyParams(f = {}) {
         as_of_date: dateVal,
         period_type: periodType,
         reporting_currency: f.reporting_currency || 'AED',
+        ...(f.report_cutoff_date ? { report_cutoff_date: f.report_cutoff_date } : {}),
         ...(f.legal_group_id     ? { legal_group_id: f.legal_group_id }         : {}),
         ...(f.legal_entity_id    ? { legal_entity_id: f.legal_entity_id }       : {}),
         ...(f.parent_division_id ? { parent_division_id: f.parent_division_id } : {}),
@@ -228,7 +229,7 @@ export async function getExecKpis(filters = {}, options = {}) {
 ───────────────────────────────────────────────────────────────────────────── */
 
 export async function getExecTwcTrend(filters = {}, options = {}) {
-    const { as_of_date, period_type, reporting_currency, ...rest } = buildHierarchyParams(filters);
+    const { as_of_date, period_type, reporting_currency, report_cutoff_date, ...rest } = buildHierarchyParams(filters);
     return execGet('/trade-working-capital-trend', {
         months: 12,
         ...rest,
@@ -252,7 +253,7 @@ export async function getExecTwcTrend(filters = {}, options = {}) {
 export async function getExecTwcViewAll(filters = {}, options = {}) {
     const h = buildHierarchyParams(filters);
     // This endpoint uses as_on_date (not as_of_date)
-    const { as_of_date, period_type, reporting_currency, ...hierarchyOnly } = h;
+    const { as_of_date, period_type, reporting_currency, report_cutoff_date, ...hierarchyOnly } = h;
     return execGet('/trade-working-capital-view-all', {
         ...(as_of_date ? { as_on_date: as_of_date } : {}),
         ...hierarchyOnly,
@@ -267,7 +268,7 @@ export async function getExecTwcViewAll(filters = {}, options = {}) {
 
 export async function exportExecTwcExcel(filters = {}) {
     const h = buildHierarchyParams(filters);
-    const { as_of_date, period_type, reporting_currency, ...hierarchyOnly } = h;
+    const { as_of_date, period_type, reporting_currency, report_cutoff_date, ...hierarchyOnly } = h;
     const response = await api.get(
         '/executive-dashboard/trade-working-capital-view-all/export/excel',
         {
@@ -292,7 +293,7 @@ export async function exportExecTwcExcel(filters = {}) {
 
 export async function exportExecTwcPdf(filters = {}) {
     const h = buildHierarchyParams(filters);
-    const { as_of_date, period_type, reporting_currency, ...hierarchyOnly } = h;
+    const { as_of_date, period_type, reporting_currency, report_cutoff_date, ...hierarchyOnly } = h;
     const response = await api.get(
         '/executive-dashboard/trade-working-capital-view-all/export/pdf',
         {

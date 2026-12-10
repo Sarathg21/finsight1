@@ -782,11 +782,13 @@ export default function ExecutiveDashboard() {
         const periodName = `${MONTHS_SHORT[moIdx] || 'Sep'}-${String(yr).slice(2)}`;
 
         // 1. Fetch Current KPIs immediately and update state — priority #1 for visible cards
+        let currentEffectiveCutoff = null;
         getExecKpis(appliedFilters)
             .then(curData => {
                 if (reqId !== kpiReqIdRef.current) return;
                 latestCompletedKpiReqIdRef.current = reqId;
                 if (curData && (curData.kpis || curData.data || curData.summary || Object.keys(curData).length > 0)) {
+                    currentEffectiveCutoff = curData?.diagnostics?.non_aging_report_cutoff_date || null;
                     setKpiData(curData);
                 } else {
                     setKpiData(null);
@@ -807,8 +809,13 @@ export default function ExecutiveDashboard() {
                 // Signal KFP that Nov KPI is ready — defers FP KPI and Oct P&L off the critical path
                 setParentKpiReady(true);
 
-                // 2. Oct KPI for MoM ▲/▼ comparison — background, never blocks cards
-                getExecKpis({ ...appliedFilters, as_of_date: prevAsOf, as_on_date: prevAsOf })
+                // 2. Previous-month comparative KPI request — pass effective cutoff of current period
+                getExecKpis({
+                    ...appliedFilters,
+                    as_of_date: prevAsOf,
+                    as_on_date: prevAsOf,
+                    ...(currentEffectiveCutoff ? { report_cutoff_date: currentEffectiveCutoff } : {}),
+                })
                     .then(prevData => {
                         if (reqId !== kpiReqIdRef.current) return;
                         latestCompletedPrevReqIdRef.current = reqId;
@@ -1065,38 +1072,34 @@ export default function ExecutiveDashboard() {
         { key: 'cash_collection',             title: 'Cash Collection',                icon: Wallet,    cardBg: '#ecfeff', iconBg: '#cffafe', accent: '#0891b2', colorClass: 'blue', isRed: false, compareType: 'mom' },
         { key: 'collection_efficiency',       title: 'Collection Efficiency',          icon: Target,    cardBg: '#f0f5ff', iconBg: '#dbeafe', accent: '#2563eb', colorClass: 'blue', isRed: false, isPct: true, compareType: 'mom' },
         { key: 'total_short_term_borrowing',  title: 'Total Short Term Borrowing',     icon: Landmark,  cardBg: '#fff7ed', iconBg: '#ffedd5', accent: '#ea580c', colorClass: 'red',  isRed: true,  compareType: 'mom' },
-        { key: 'roi',                         title: 'ROI %',                          icon: Percent,   cardBg: '#ecfdf5', iconBg: '#d1fae5', accent: '#059669', colorClass: 'green', isRed: false, isPct: true, compareType: 'mom' },
+        { key: 'roi',                         title: 'ROI %',                          icon: Percent,   cardBg: '#ecfdf5', iconBg: '#d1fae5', accent: '#059669', colorClass: 'green', isRed: false, isPct: true, decimals: 2, compareType: 'mom' },
     ];
 
-    // Robust extraction helper supporting both Array [{key: "...", value: ...}] and Object {key: value} payloads
-    const getValueFromKpiPayload = (payload, cfgKey) => {
-        if (!payload) return undefined;
+    const KPI_KEY_ALIASES = {
+        total_revenue: ['total_revenue', 'revenue', 'total_revenue_aed', 'sales_revenue', 'total_sales'],
+        cost_of_material: ['cost_of_material', 'cost_of_materials', 'material_cost', 'cogs', 'cost_of_goods_sold'],
+        gross_profit: ['gross_profit', 'gp', 'gross_profit_aed', 'gross_margin'],
+        ebitda: ['ebitda', 'ebitda_aed', 'ebitda_amount'],
+        net_profit: ['net_profit', 'np', 'net_profit_aed', 'net_income'],
+        trade_working_capital: ['trade_working_capital', 'twc', 'trade_working_capital_aed', 'working_capital'],
+        overdue_receivables: ['overdue_receivables', 'overdue_receivable', 'overdue_ar', 'overdue_amount', 'overdue'],
+        slow_moving_obsolete_stock: ['slow_moving_obsolete_stock', 'slow_moving_stock', 'obsolete_stock', 'slow_moving_inventory', 'slow_moving'],
+        cash_collection: ['cash_collection', 'cash_collections', 'collections', 'collections_total', 'total_collection'],
+        collection_efficiency: ['collection_efficiency', 'collection_efficiency_pct', 'collection_efficiency_percent', 'collection_pct', 'efficiency'],
+        total_short_term_borrowing: ['total_short_term_borrowing', 'short_term_bank_borrowings', 'short_term_borrowing', 'short_term_borrowings', 'st_borrowings', 'borrowings'],
+        roi: ['roi', 'roi_pct', 'roi_percent', 'return_on_investment'],
+        dso_days: ['dso_days', 'dso'],
+        dio_days: ['dio_days', 'dio'],
+        dpo_days: ['dpo_days', 'dpo'],
+        cash_conversion_cycle_days: ['cash_conversion_cycle_days', 'ccc_days', 'ccc'],
+        current_ratio: ['current_ratio'],
+        tangible_net_worth_ratio: ['tangible_net_worth_ratio', 'tnw_ratio', 'tnw'],
+        net_working_capital: ['net_working_capital', 'nwc']
+    };
 
-        const aliases = {
-            total_revenue: ['total_revenue', 'revenue', 'total_revenue_aed', 'sales_revenue', 'total_sales'],
-            cost_of_material: ['cost_of_material', 'cost_of_materials', 'material_cost', 'cogs', 'cost_of_goods_sold'],
-            gross_profit: ['gross_profit', 'gp', 'gross_profit_aed', 'gross_margin'],
-            ebitda: ['ebitda', 'ebitda_aed', 'ebitda_amount'],
-            net_profit: ['net_profit', 'np', 'net_profit_aed', 'net_income'],
-            trade_working_capital: ['trade_working_capital', 'twc', 'trade_working_capital_aed', 'working_capital'],
-            overdue_receivables: ['overdue_receivables', 'overdue_receivable', 'overdue_ar', 'overdue_amount', 'overdue'],
-            slow_moving_obsolete_stock: ['slow_moving_obsolete_stock', 'slow_moving_stock', 'obsolete_stock', 'slow_moving_inventory', 'slow_moving'],
-            cash_collection: ['cash_collection', 'cash_collections', 'collections', 'collections_total', 'total_collection'],
-            collection_efficiency: ['collection_efficiency', 'collection_efficiency_pct', 'collection_efficiency_percent', 'collection_pct', 'efficiency'],
-            total_short_term_borrowing: ['total_short_term_borrowing', 'short_term_bank_borrowings', 'short_term_borrowing', 'short_term_borrowings', 'st_borrowings', 'borrowings'],
-            roi: ['roi', 'roi_pct', 'roi_percent', 'return_on_investment'],
-            dso_days: ['dso_days', 'dso'],
-            dio_days: ['dio_days', 'dio'],
-            dpo_days: ['dpo_days', 'dpo'],
-            cash_conversion_cycle_days: ['cash_conversion_cycle_days', 'ccc_days', 'ccc'],
-            current_ratio: ['current_ratio'],
-            tangible_net_worth_ratio: ['tangible_net_worth_ratio', 'tnw_ratio', 'tnw'],
-            net_working_capital: ['net_working_capital', 'nwc']
-        };
-
-        const keysToCheck = aliases[cfgKey] || [cfgKey];
-
-        // Case 1: Payload has a .kpis array e.g. { kpis: [ { key: 'total_revenue', value: 103029750.15 }, ... ] }
+    const getKpiItemFromPayload = (payload, cfgKey) => {
+        if (!payload) return null;
+        const keysToCheck = KPI_KEY_ALIASES[cfgKey] || [cfgKey];
         const list = Array.isArray(payload?.kpis)
             ? payload.kpis
             : Array.isArray(payload?.data)
@@ -1104,14 +1107,23 @@ export default function ExecutiveDashboard() {
             : Array.isArray(payload)
             ? payload
             : null;
-
         if (list) {
             for (const key of keysToCheck) {
                 const item = list.find(x => x && (x.key === key || x.name === key || x.id === key));
-                if (item && item.value !== undefined && item.value !== null) {
-                    return item.value;
-                }
+                if (item) return item;
             }
+        }
+        return null;
+    };
+
+    // Robust extraction helper supporting both Array [{key: "...", value: ...}] and Object {key: value} payloads
+    const getValueFromKpiPayload = (payload, cfgKey) => {
+        if (!payload) return undefined;
+
+        const keysToCheck = KPI_KEY_ALIASES[cfgKey] || [cfgKey];
+        const item = getKpiItemFromPayload(payload, cfgKey);
+        if (item && item.value !== undefined && item.value !== null) {
+            return item.value;
         }
 
         // Case 2: Payload is an object dictionary { total_revenue: 103029750.15, ... }
@@ -1280,7 +1292,7 @@ export default function ExecutiveDashboard() {
         let displayVal = '—';
         if (numVal !== null) {
             if (cfg.isPct) {
-                displayVal = `${numVal.toFixed(1)}%`;
+                displayVal = `${numVal.toFixed(cfg.decimals ?? 1)}%`;
             } else if (numVal === 0) {
                 displayVal = '0';
             } else if (Math.abs(numVal) >= 1_000_000) {
@@ -1298,7 +1310,37 @@ export default function ExecutiveDashboard() {
         let compLabel = '';
         let compTitle = '';
 
-        if (cfg.compareType === 'mom') {
+        if (cfg.key === 'roi') {
+            // Use backend-provided ROI, previous_month_value, and mom_variance directly (no independent frontend recalculation)
+            const roiItem = getKpiItemFromPayload(kpiData, 'roi');
+            const rawPrevRoi = roiItem?.previous_month_value;
+            const prevRoiVal = (rawPrevRoi !== undefined && rawPrevRoi !== null && rawPrevRoi !== '' && !isNaN(Number(rawPrevRoi)))
+                ? Number(rawPrevRoi)
+                : null;
+            const rawMomVar = roiItem?.mom_variance;
+            const momVarVal = (rawMomVar !== undefined && rawMomVar !== null && rawMomVar !== '' && !isNaN(Number(rawMomVar)))
+                ? Number(rawMomVar)
+                : null;
+            const isPercentagePoints = !roiItem?.mom_variance_unit || roiItem.mom_variance_unit === 'percentage_points';
+
+            if (momVarVal !== null) {
+                const isPositive = momVarVal >= 0;
+                compArrow = isPositive ? '▲' : '▼';
+                const unitSuffix = isPercentagePoints ? ' pp' : '%';
+                compText = `${isPositive ? '+' : ''}${momVarVal.toFixed(2)}${unitSuffix}`;
+                compColor = isPositive ? '#16a34a' : '#dc2626';
+                compLabel = prevRoiVal !== null ? `vs. ${prevRoiVal.toFixed(2)}% last month` : 'vs. last month';
+                compTitle = prevRoiVal !== null
+                    ? `Current ROI: ${numVal !== null ? `${numVal.toFixed(2)}%` : '—'} | Previous-month ROI: ${prevRoiVal.toFixed(2)}% | MoM Variance: ${isPositive ? '+' : ''}${momVarVal.toFixed(2)} ${isPercentagePoints ? 'percentage points' : '%'}`
+                    : `MoM Variance: ${compText}`;
+            } else {
+                compArrow = '';
+                compText = '—';
+                compColor = '#94a3b8';
+                compLabel = prevRoiVal !== null ? `vs. ${prevRoiVal.toFixed(2)}% last month` : 'vs. last month';
+                compTitle = 'MoM comparison not available';
+            }
+        } else if (cfg.compareType === 'mom') {
             compLabel = 'vs. last month';
             let changeNum = null;
 

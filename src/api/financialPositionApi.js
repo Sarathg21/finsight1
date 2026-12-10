@@ -253,6 +253,12 @@ function buildFinancialPositionParams(filters = {}) {
         filters.reporting_currency || "AED"
     );
 
+    appendParam(
+        params,
+        "report_cutoff_date",
+        filters.report_cutoff_date
+    );
+
     return params;
 }
 
