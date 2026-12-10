@@ -2314,10 +2314,15 @@ export async function exportRevenueByRegionReport(displayRows = [], format = 'ex
       };
     });
     if (displayRows.length > 0) {
+      const totalPct = displayRows.reduce((s, r) => {
+        const rev = r.revenue ?? r.revenue_aed ?? r.total_revenue ?? (r.value ? r.value * 1_000_000 : 0);
+        const pct = r.revenue_pct ?? r.percentage ?? (total > 0 ? ((Number(rev) / total) * 100) : 0);
+        return s + (Number(pct) || 0);
+      }, 0);
       exportData.push({
         'Region / Country': 'Total',
         [`Revenue (${currency})`]: Number(total),
-        '% of Total': '100.00%',
+        '% of Total': `${totalPct.toFixed(2)}%`,
       });
     }
     const ws = XLSX.utils.json_to_sheet(exportData);
@@ -2346,10 +2351,15 @@ export async function exportRevenueByRegionReport(displayRows = [], format = 'ex
       ];
     });
     if (displayRows.length > 0) {
+      const totalPct = displayRows.reduce((s, r) => {
+        const rev = r.revenue ?? r.revenue_aed ?? r.total_revenue ?? (r.value ? r.value * 1_000_000 : null);
+        const pct = r.revenue_pct ?? r.percentage ?? (rev !== null && total > 0 ? ((Number(rev) / total) * 100) : null);
+        return s + (pct !== null && pct !== undefined ? Number(pct) : 0);
+      }, 0);
       tableBody.push([
         'Total',
         fmtNum(total),
-        '100.00%',
+        `${totalPct.toFixed(2)}%`,
       ]);
     }
     autoTable(doc, {
@@ -2598,7 +2608,11 @@ function RevenueByRegion({ filters = {}, currency = 'AED' }) {
                 <tr>
                   <TF bold style={{ color: '#1e293b' }}>Total</TF>
                   <TF align="right" bold color={total < 0 ? '#dc2626' : '#2563eb'}>{fmtNum(total)}</TF>
-                  <TF align="right" bold>100.00%</TF>
+                  <TF align="right" bold>{`${displayRows.reduce((s, r) => {
+                    const rev = r.revenue ?? r.total_revenue ?? null;
+                    const pct = r.revenue_pct ?? r.percentage ?? (rev !== null && total > 0 ? ((Number(rev) / total) * 100) : null);
+                    return s + (pct !== null && pct !== undefined ? Number(pct) : 0);
+                  }, 0).toFixed(2)}%`}</TF>
                 </tr>
               </tfoot>
             )}
@@ -2619,6 +2633,7 @@ export async function exportProfitabilityByRegionReport(displayRows = [], format
   const totalNp = displayRows.reduce((s, r) => s + (Number(r.net_profit ?? r.net_profit_aed ?? (r.np ? r.np * 1_000_000 : 0))), 0);
   const totalRevForGp = displayRows.reduce((s, r) => s + (Number(r.revenue ?? r.revenue_aed ?? 0)), 0);
   const totalGpPctRegion = totalRevForGp > 0 ? (totalGp / totalRevForGp) * 100 : null;
+  const totalNetMarginRegion = totalRevForGp > 0 ? (totalNp / totalRevForGp) * 100 : null;
 
   if (format === 'excel') {
     const XLSX = await import('xlsx');
@@ -2642,7 +2657,7 @@ export async function exportProfitabilityByRegionReport(displayRows = [], format
         'Gross Profit %': totalGpPctRegion !== null ? `${totalGpPctRegion.toFixed(2)}%` : '–',
         [`EBITDA (${currency})`]: Number(totalEbitda),
         [`Net Profit (${currency})`]: Number(totalNp),
-        'Net Margin %': '–',
+        'Net Margin %': totalNetMarginRegion !== null ? `${totalNetMarginRegion.toFixed(2)}%` : '–',
       });
     }
     const ws = XLSX.utils.json_to_sheet(exportData);
@@ -2681,7 +2696,7 @@ export async function exportProfitabilityByRegionReport(displayRows = [], format
         totalGpPctRegion !== null ? `${totalGpPctRegion.toFixed(2)}%` : '–',
         fmtNum(totalEbitda),
         fmtNum(totalNp),
-        '–',
+        totalNetMarginRegion !== null ? `${totalNetMarginRegion.toFixed(2)}%` : '–',
       ]);
     }
     autoTable(doc, {
@@ -2853,6 +2868,7 @@ function ProfitabilityByRegion({ filters = {}, currency = 'AED' }) {
   const totalNp = displayRows.reduce((s, r) => s + (Number(r.net_profit ?? 0)), 0);
   const totalRevForGp = displayRows.reduce((s, r) => s + (Number(r.revenue ?? r.revenue_aed ?? 0)), 0);
   const totalGpPctRegion = totalRevForGp > 0 ? (totalGp / totalRevForGp) * 100 : null;
+  const totalNetMarginRegion = totalRevForGp > 0 ? (totalNp / totalRevForGp) * 100 : null;
 
   const handleExport = async (format) => {
     if (exporting) return;
@@ -2947,7 +2963,9 @@ function ProfitabilityByRegion({ filters = {}, currency = 'AED' }) {
                   <TF align="right" bold color={totalGpPctRegion !== null && totalGpPctRegion < 0 ? '#dc2626' : '#2563eb'}>{totalGpPctRegion !== null ? `${totalGpPctRegion.toFixed(2)}%` : '–'}</TF>
                   <TF align="right" bold color={totalEbitda < 0 ? '#dc2626' : '#2563eb'}>{fmtNum(totalEbitda)}</TF>
                   <TF align="right" bold color={totalNp < 0 ? '#dc2626' : '#10b981'}>{fmtNum(totalNp)}</TF>
-                  <TF align="right" bold>–</TF>
+                  <TF align="right" bold color={totalNetMarginRegion !== null && totalNetMarginRegion < 0 ? '#dc2626' : '#10b981'}>
+                    {totalNetMarginRegion !== null ? `${totalNetMarginRegion.toFixed(2)}%` : '–'}
+                  </TF>
                 </tr>
               </tfoot>
             )}

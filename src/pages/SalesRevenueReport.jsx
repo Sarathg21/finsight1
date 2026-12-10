@@ -971,12 +971,14 @@ function DetailApiModal({
                             }}>
                             {(() => {
                               try {
-                                // If modal has unit toggle and this is a currency column,
-                                // bypass the parent's fmtCurrency and use modal-local formatter
+                                const modalFmt = showUnitToggle ? fmtCurrency : undefined;
+                                if (col.fmt) {
+                                  return col.fmt(row[col.key], row, modalFmt);
+                                }
                                 if (showUnitToggle && col.isCurrency) {
                                   return fmtCurrency(row[col.key]);
                                 }
-                                return col.fmt ? col.fmt(row[col.key], row) : (row[col.key] ?? '—');
+                                return row[col.key] ?? '—';
                               } catch (e) {
                                 return String(row[col.key] ?? '—');
                               }
@@ -1025,13 +1027,8 @@ function DetailApiModal({
                       if (col.totalFn) {
                         let totalVal = '—';
                         try {
-                          if (showUnitToggle && col.isCurrency) {
-                            // compute raw numeric total and re-format via modal's unit formatter
-                            const rawSum = sorted.reduce((s, r) => s + (Number(r[col.key]) || 0), 0);
-                            totalVal = fmtCurrency(rawSum);
-                          } else {
-                            totalVal = col.totalFn(sorted);
-                          }
+                          const modalFmt = showUnitToggle ? fmtCurrency : undefined;
+                          totalVal = col.totalFn(sorted, modalFmt);
                         } catch (e) {
                           console.warn('[DetailApiModal] totalFn error for', col.key, e);
                         }
@@ -2877,22 +2874,28 @@ export default function SalesRevenueReport() {
     },
     {
       label: 'MTD',
-      key: 'sales_ptd_aed',
+      key: 'sales_ptd',
       align: 'right',
       minWidth: '105px',
       isCurrency: true,
-      fmt: v => (v != null) ? fmtCurrency(v) : '-',
-      totalFn: rows => fmtCurrency(rows.reduce((s, r) => s + (Number(r.sales_ptd_aed) || 0), 0)),
+      fmt: (v, row, fmtFn = fmtCurrency) => {
+        const val = v ?? row?.sales_ptd_aed;
+        return val != null ? fmtFn(val) : '-';
+      },
+      totalFn: (rows, fmtFn = fmtCurrency) => fmtFn(rows.reduce((s, r) => s + (Number(r.sales_ptd ?? r.sales_ptd_aed) || 0), 0)),
     },
     {
       label: 'YTD',
-      key: 'sales_ytd_aed',
+      key: 'sales_ytd',
       align: 'right',
       minWidth: '105px',
       isCurrency: true,
-      fmt: v => (v != null) ? fmtCurrency(v) : '-',
+      fmt: (v, row, fmtFn = fmtCurrency) => {
+        const val = v ?? row?.sales_ytd_aed;
+        return val != null ? fmtFn(val) : '-';
+      },
       groupEnd: true,
-      totalFn: rows => fmtCurrency(rows.reduce((s, r) => s + (Number(r.sales_ytd_aed) || 0), 0)),
+      totalFn: (rows, fmtFn = fmtCurrency) => fmtFn(rows.reduce((s, r) => s + (Number(r.sales_ytd ?? r.sales_ytd_aed) || 0), 0)),
     },
     {
       label: 'MTD',
@@ -2900,10 +2903,10 @@ export default function SalesRevenueReport() {
       align: 'right',
       minWidth: '105px',
       isCurrency: true,
-      fmt: v => (v != null) ? fmtCurrency(v) : '-',
-      totalFn: rows => {
+      fmt: (v, row, fmtFn = fmtCurrency) => (v != null) ? fmtFn(v) : '-',
+      totalFn: (rows, fmtFn = fmtCurrency) => {
         const sum = rows.reduce((s, r) => s + (Number(r.target_sales_ptd) || 0), 0);
-        return sum > 0 ? fmtCurrency(sum) : '-';
+        return sum > 0 ? fmtFn(sum) : '-';
       },
     },
     {
@@ -2912,11 +2915,11 @@ export default function SalesRevenueReport() {
       align: 'right',
       minWidth: '105px',
       isCurrency: true,
-      fmt: v => (v != null) ? fmtCurrency(v) : '-',
+      fmt: (v, row, fmtFn = fmtCurrency) => (v != null) ? fmtFn(v) : '-',
       groupEnd: true,
-      totalFn: rows => {
+      totalFn: (rows, fmtFn = fmtCurrency) => {
         const sum = rows.reduce((s, r) => s + (Number(r.target_sales_ytd) || 0), 0);
-        return sum > 0 ? fmtCurrency(sum) : '-';
+        return sum > 0 ? fmtFn(sum) : '-';
       },
     },
     {
@@ -2926,15 +2929,16 @@ export default function SalesRevenueReport() {
       minWidth: '90px',
       fmt: (v, row) => {
         if (v != null && !isNaN(v)) return fmtPctCol(v, 1);
-        if (row && row.sales_ptd_aed != null && row.target_sales_ptd) {
-          const s = Number(row.sales_ptd_aed) || 0;
+        const rawSales = row?.sales_ptd ?? row?.sales_ptd_aed;
+        if (row && rawSales != null && row.target_sales_ptd) {
+          const s = Number(rawSales) || 0;
           const t = Number(row.target_sales_ptd) || 0;
           if (t !== 0) return fmtPctCol(((s - t) / Math.abs(t)) * 100, 1);
         }
         return '-';
       },
       totalFn: rows => {
-        const s = rows.reduce((acc, r) => acc + (Number(r.sales_ptd_aed) || 0), 0);
+        const s = rows.reduce((acc, r) => acc + (Number(r.sales_ptd ?? r.sales_ptd_aed) || 0), 0);
         const t = rows.reduce((acc, r) => acc + (Number(r.target_sales_ptd) || 0), 0);
         if (!t) return '-';
         return fmtPctCol(((s - t) / Math.abs(t)) * 100, 1);
@@ -2948,15 +2952,16 @@ export default function SalesRevenueReport() {
       groupEnd: true,
       fmt: (v, row) => {
         if (v != null && !isNaN(v)) return fmtPctCol(v, 1);
-        if (row && row.sales_ytd_aed != null && row.target_sales_ytd) {
-          const s = Number(row.sales_ytd_aed) || 0;
+        const rawSales = row?.sales_ytd ?? row?.sales_ytd_aed;
+        if (row && rawSales != null && row.target_sales_ytd) {
+          const s = Number(rawSales) || 0;
           const t = Number(row.target_sales_ytd) || 0;
           if (t !== 0) return fmtPctCol(((s - t) / Math.abs(t)) * 100, 1);
         }
         return '-';
       },
       totalFn: rows => {
-        const s = rows.reduce((acc, r) => acc + (Number(r.sales_ytd_aed) || 0), 0);
+        const s = rows.reduce((acc, r) => acc + (Number(r.sales_ytd ?? r.sales_ytd_aed) || 0), 0);
         const t = rows.reduce((acc, r) => acc + (Number(r.target_sales_ytd) || 0), 0);
         if (!t) return '-';
         return fmtPctCol(((s - t) / Math.abs(t)) * 100, 1);
@@ -2968,7 +2973,7 @@ export default function SalesRevenueReport() {
       align: 'right',
       minWidth: '85px',
       fmt: v => fmtPctCol(v, 2),
-      totalFn: () => '100.00%'
+      totalFn: rows => fmtPctCol(rows.reduce((s, r) => s + (Number(r.percentage) || 0), 0), 2)
     },
   ];
 
@@ -2982,36 +2987,37 @@ export default function SalesRevenueReport() {
 
   const parentDivisionCols = [
     { label: 'Parent Division', key: 'parent_division',       align: 'left', minWidth: '120px', whiteSpace: 'normal', fmt: (v, row) => v ?? row.division_name ?? '-', groupEnd: true },
-    { label: 'MTD',             key: 'sales_ptd_aed',         align: 'right', minWidth: '105px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-',
-      totalFn: rows => fmtCurrency(rows.reduce((s, r) => s + (Number(r.sales_ptd_aed) || 0), 0)),
+    { label: 'MTD',             key: 'sales_ptd',             align: 'right', minWidth: '105px', isCurrency: true, fmt: (v, row, fmtFn = fmtCurrency) => { const val = v ?? row?.sales_ptd_aed; return val != null ? fmtFn(val) : '-'; },
+      totalFn: (rows, fmtFn = fmtCurrency) => fmtFn(rows.reduce((s, r) => s + (Number(r.sales_ptd ?? r.sales_ptd_aed) || 0), 0)),
     },
-    { label: 'YTD',             key: 'sales_ytd_aed',         align: 'right', minWidth: '105px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-', groupEnd: true,
-      totalFn: rows => fmtCurrency(rows.reduce((s, r) => s + (Number(r.sales_ytd_aed) || 0), 0)),
+    { label: 'YTD',             key: 'sales_ytd',             align: 'right', minWidth: '105px', isCurrency: true, fmt: (v, row, fmtFn = fmtCurrency) => { const val = v ?? row?.sales_ytd_aed; return val != null ? fmtFn(val) : '-'; }, groupEnd: true,
+      totalFn: (rows, fmtFn = fmtCurrency) => fmtFn(rows.reduce((s, r) => s + (Number(r.sales_ytd ?? r.sales_ytd_aed) || 0), 0)),
     },
-    { label: 'MTD',             key: 'target_sales_ptd',      align: 'right', minWidth: '105px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-',
-      totalFn: rows => {
+    { label: 'MTD',             key: 'target_sales_ptd',      align: 'right', minWidth: '105px', isCurrency: true, fmt: (v, row, fmtFn = fmtCurrency) => (v != null) ? fmtFn(v) : '-',
+      totalFn: (rows, fmtFn = fmtCurrency) => {
         const sum = rows.reduce((s, r) => s + (Number(r.target_sales_ptd) || 0), 0);
-        return sum > 0 ? fmtCurrency(sum) : '-';
+        return sum > 0 ? fmtFn(sum) : '-';
       },
     },
-    { label: 'YTD',             key: 'target_sales_ytd',      align: 'right', minWidth: '105px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-', groupEnd: true,
-      totalFn: rows => {
+    { label: 'YTD',             key: 'target_sales_ytd',      align: 'right', minWidth: '105px', isCurrency: true, fmt: (v, row, fmtFn = fmtCurrency) => (v != null) ? fmtFn(v) : '-', groupEnd: true,
+      totalFn: (rows, fmtFn = fmtCurrency) => {
         const sum = rows.reduce((s, r) => s + (Number(r.target_sales_ytd) || 0), 0);
-        return sum > 0 ? fmtCurrency(sum) : '-';
+        return sum > 0 ? fmtFn(sum) : '-';
       },
     },
     { label: 'MTD %',           key: 'variance_target_ptd_pct', align: 'right', minWidth: '90px',
       fmt: (v, row) => {
         if (v != null && !isNaN(v)) return fmtPctCol(v, 1);
-        if (row && row.sales_ptd_aed != null && row.target_sales_ptd) {
-          const s = Number(row.sales_ptd_aed) || 0;
+        const rawSales = row?.sales_ptd ?? row?.sales_ptd_aed;
+        if (row && rawSales != null && row.target_sales_ptd) {
+          const s = Number(rawSales) || 0;
           const t = Number(row.target_sales_ptd) || 0;
           if (t !== 0) return fmtPctCol(((s - t) / Math.abs(t)) * 100, 1);
         }
         return '-';
       },
       totalFn: rows => {
-        const s = rows.reduce((acc, r) => acc + (Number(r.sales_ptd_aed) || 0), 0);
+        const s = rows.reduce((acc, r) => acc + (Number(r.sales_ptd ?? r.sales_ptd_aed) || 0), 0);
         const t = rows.reduce((acc, r) => acc + (Number(r.target_sales_ptd) || 0), 0);
         if (!t) return '-';
         return fmtPctCol(((s - t) / Math.abs(t)) * 100, 1);
@@ -3020,40 +3026,41 @@ export default function SalesRevenueReport() {
     { label: 'YTD %',           key: 'variance_target_ytd_pct', align: 'right', minWidth: '90px', groupEnd: true,
       fmt: (v, row) => {
         if (v != null && !isNaN(v)) return fmtPctCol(v, 1);
-        if (row && row.sales_ytd_aed != null && row.target_sales_ytd) {
-          const s = Number(row.sales_ytd_aed) || 0;
+        const rawSales = row?.sales_ytd ?? row?.sales_ytd_aed;
+        if (row && rawSales != null && row.target_sales_ytd) {
+          const s = Number(rawSales) || 0;
           const t = Number(row.target_sales_ytd) || 0;
           if (t !== 0) return fmtPctCol(((s - t) / Math.abs(t)) * 100, 1);
         }
         return '-';
       },
       totalFn: rows => {
-        const s = rows.reduce((acc, r) => acc + (Number(r.sales_ytd_aed) || 0), 0);
+        const s = rows.reduce((acc, r) => acc + (Number(r.sales_ytd ?? r.sales_ytd_aed) || 0), 0);
         const t = rows.reduce((acc, r) => acc + (Number(r.target_sales_ytd) || 0), 0);
         if (!t) return '-';
         return fmtPctCol(((s - t) / Math.abs(t)) * 100, 1);
       }
     },
     { label: '% Share',         key: 'percentage',            align: 'right', minWidth: '85px', fmt: v => fmtPctCol(v, 2),
-      totalFn: () => '100.00%'
+      totalFn: rows => fmtPctCol(rows.reduce((s, r) => s + (Number(r.percentage) || 0), 0), 2)
     },
   ];
 
   const parentDivisionMoMCols = [
     { label: 'Parent Division', key: 'parent_division', align: 'left', minWidth: '140px', whiteSpace: 'normal', fmt: (v, row) => v ?? row.division_name ?? '-', groupEnd: true },
-    { label: 'Jan', key: 'jan', align: 'right', minWidth: '95px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-', totalFn: rows => rows.every(r => r.jan == null) ? '—' : fmtCurrency(rows.reduce((s, r) => s + (Number(r.jan) || 0), 0)) },
-    { label: 'Feb', key: 'feb', align: 'right', minWidth: '95px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-', totalFn: rows => rows.every(r => r.feb == null) ? '—' : fmtCurrency(rows.reduce((s, r) => s + (Number(r.feb) || 0), 0)) },
-    { label: 'Mar', key: 'mar', align: 'right', minWidth: '95px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-', totalFn: rows => rows.every(r => r.mar == null) ? '—' : fmtCurrency(rows.reduce((s, r) => s + (Number(r.mar) || 0), 0)) },
-    { label: 'Apr', key: 'apr', align: 'right', minWidth: '95px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-', totalFn: rows => rows.every(r => r.apr == null) ? '—' : fmtCurrency(rows.reduce((s, r) => s + (Number(r.apr) || 0), 0)) },
-    { label: 'May', key: 'may', align: 'right', minWidth: '95px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-', totalFn: rows => rows.every(r => r.may == null) ? '—' : fmtCurrency(rows.reduce((s, r) => s + (Number(r.may) || 0), 0)) },
-    { label: 'Jun', key: 'jun', align: 'right', minWidth: '95px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-', totalFn: rows => rows.every(r => r.jun == null) ? '—' : fmtCurrency(rows.reduce((s, r) => s + (Number(r.jun) || 0), 0)) },
-    { label: 'Jul', key: 'jul', align: 'right', minWidth: '95px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-', totalFn: rows => rows.every(r => r.jul == null) ? '—' : fmtCurrency(rows.reduce((s, r) => s + (Number(r.jul) || 0), 0)) },
-    { label: 'Aug', key: 'aug', align: 'right', minWidth: '95px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-', totalFn: rows => rows.every(r => r.aug == null) ? '—' : fmtCurrency(rows.reduce((s, r) => s + (Number(r.aug) || 0), 0)) },
-    { label: 'Sep', key: 'sep', align: 'right', minWidth: '95px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-', totalFn: rows => rows.every(r => r.sep == null) ? '—' : fmtCurrency(rows.reduce((s, r) => s + (Number(r.sep) || 0), 0)) },
-    { label: 'Oct', key: 'oct', align: 'right', minWidth: '95px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-', totalFn: rows => rows.every(r => r.oct == null) ? '—' : fmtCurrency(rows.reduce((s, r) => s + (Number(r.oct) || 0), 0)) },
-    { label: 'Nov', key: 'nov', align: 'right', minWidth: '95px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-', totalFn: rows => rows.every(r => r.nov == null) ? '—' : fmtCurrency(rows.reduce((s, r) => s + (Number(r.nov) || 0), 0)) },
-    { label: 'Dec', key: 'dec', align: 'right', minWidth: '95px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-', groupEnd: true, totalFn: rows => rows.every(r => r.dec == null) ? '—' : fmtCurrency(rows.reduce((s, r) => s + (Number(r.dec) || 0), 0)) },
-    { label: 'Total', key: 'total_revenue', align: 'right', minWidth: '120px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-', totalFn: rows => rows.every(r => r.total_revenue == null) ? '—' : fmtCurrency(rows.reduce((s, r) => s + (Number(r.total_revenue) || 0), 0)) },
+    { label: 'Jan', key: 'jan', align: 'right', minWidth: '95px', isCurrency: true, fmt: (v, _r, fmtFn = fmtCurrency) => (v != null) ? fmtFn(v) : '-', totalFn: (rows, fmtFn = fmtCurrency) => rows.every(r => r.jan == null) ? '—' : fmtFn(rows.reduce((s, r) => s + (Number(r.jan) || 0), 0)) },
+    { label: 'Feb', key: 'feb', align: 'right', minWidth: '95px', isCurrency: true, fmt: (v, _r, fmtFn = fmtCurrency) => (v != null) ? fmtFn(v) : '-', totalFn: (rows, fmtFn = fmtCurrency) => rows.every(r => r.feb == null) ? '—' : fmtFn(rows.reduce((s, r) => s + (Number(r.feb) || 0), 0)) },
+    { label: 'Mar', key: 'mar', align: 'right', minWidth: '95px', isCurrency: true, fmt: (v, _r, fmtFn = fmtCurrency) => (v != null) ? fmtFn(v) : '-', totalFn: (rows, fmtFn = fmtCurrency) => rows.every(r => r.mar == null) ? '—' : fmtFn(rows.reduce((s, r) => s + (Number(r.mar) || 0), 0)) },
+    { label: 'Apr', key: 'apr', align: 'right', minWidth: '95px', isCurrency: true, fmt: (v, _r, fmtFn = fmtCurrency) => (v != null) ? fmtFn(v) : '-', totalFn: (rows, fmtFn = fmtCurrency) => rows.every(r => r.apr == null) ? '—' : fmtFn(rows.reduce((s, r) => s + (Number(r.apr) || 0), 0)) },
+    { label: 'May', key: 'may', align: 'right', minWidth: '95px', isCurrency: true, fmt: (v, _r, fmtFn = fmtCurrency) => (v != null) ? fmtFn(v) : '-', totalFn: (rows, fmtFn = fmtCurrency) => rows.every(r => r.may == null) ? '—' : fmtFn(rows.reduce((s, r) => s + (Number(r.may) || 0), 0)) },
+    { label: 'Jun', key: 'jun', align: 'right', minWidth: '95px', isCurrency: true, fmt: (v, _r, fmtFn = fmtCurrency) => (v != null) ? fmtFn(v) : '-', totalFn: (rows, fmtFn = fmtCurrency) => rows.every(r => r.jun == null) ? '—' : fmtFn(rows.reduce((s, r) => s + (Number(r.jun) || 0), 0)) },
+    { label: 'Jul', key: 'jul', align: 'right', minWidth: '95px', isCurrency: true, fmt: (v, _r, fmtFn = fmtCurrency) => (v != null) ? fmtFn(v) : '-', totalFn: (rows, fmtFn = fmtCurrency) => rows.every(r => r.jul == null) ? '—' : fmtFn(rows.reduce((s, r) => s + (Number(r.jul) || 0), 0)) },
+    { label: 'Aug', key: 'aug', align: 'right', minWidth: '95px', isCurrency: true, fmt: (v, _r, fmtFn = fmtCurrency) => (v != null) ? fmtFn(v) : '-', totalFn: (rows, fmtFn = fmtCurrency) => rows.every(r => r.aug == null) ? '—' : fmtFn(rows.reduce((s, r) => s + (Number(r.aug) || 0), 0)) },
+    { label: 'Sep', key: 'sep', align: 'right', minWidth: '95px', isCurrency: true, fmt: (v, _r, fmtFn = fmtCurrency) => (v != null) ? fmtFn(v) : '-', totalFn: (rows, fmtFn = fmtCurrency) => rows.every(r => r.sep == null) ? '—' : fmtFn(rows.reduce((s, r) => s + (Number(r.sep) || 0), 0)) },
+    { label: 'Oct', key: 'oct', align: 'right', minWidth: '95px', isCurrency: true, fmt: (v, _r, fmtFn = fmtCurrency) => (v != null) ? fmtFn(v) : '-', totalFn: (rows, fmtFn = fmtCurrency) => rows.every(r => r.oct == null) ? '—' : fmtFn(rows.reduce((s, r) => s + (Number(r.oct) || 0), 0)) },
+    { label: 'Nov', key: 'nov', align: 'right', minWidth: '95px', isCurrency: true, fmt: (v, _r, fmtFn = fmtCurrency) => (v != null) ? fmtFn(v) : '-', totalFn: (rows, fmtFn = fmtCurrency) => rows.every(r => r.nov == null) ? '—' : fmtFn(rows.reduce((s, r) => s + (Number(r.nov) || 0), 0)) },
+    { label: 'Dec', key: 'dec', align: 'right', minWidth: '95px', isCurrency: true, fmt: (v, _r, fmtFn = fmtCurrency) => (v != null) ? fmtFn(v) : '-', groupEnd: true, totalFn: (rows, fmtFn = fmtCurrency) => rows.every(r => r.dec == null) ? '—' : fmtFn(rows.reduce((s, r) => s + (Number(r.dec) || 0), 0)) },
+    { label: 'Total', key: 'total', align: 'right', minWidth: '120px', isCurrency: true, fmt: (v, row, fmtFn = fmtCurrency) => { const val = v ?? row?.total_revenue ?? row?.total_aed; return val != null ? fmtFn(val) : '-'; }, totalFn: (rows, fmtFn = fmtCurrency) => rows.every(r => (r.total ?? r.total_revenue ?? r.total_aed) == null) ? '—' : fmtFn(rows.reduce((s, r) => s + (Number(r.total ?? r.total_revenue ?? r.total_aed) || 0), 0)) },
   ];
 
   const parentDivisionMoMHeaderGroups = [
@@ -3077,38 +3084,39 @@ export default function SalesRevenueReport() {
     { label: 'Parent Division',              key: 'parent_division',           align: 'left', minWidth: '100px', whiteSpace: 'normal', fmt: (v, row) => v ?? row?.division_name ?? '-', noTotal: true },
     { label: 'Legal Entity',                 key: 'legal_entity',              align: 'left', minWidth: '85px',  whiteSpace: 'normal', fmt: (v, row) => v ?? row?.entity_name ?? '-', noTotal: true },
     { label: 'Ledger Currency',              key: 'ledger_currency',           align: 'center', minWidth: '85px', fmt: v => v ?? '-', noTotal: true },
-    { label: 'MTD',                          key: 'sales_ptd_ledger_currency', align: 'right', minWidth: '105px', isCurrency: true, fmt: v => v != null ? fmtCurrency(v) : '-', noTotal: true },
-    { label: 'YTD',                          key: 'sales_ytd_ledger_currency', align: 'right', minWidth: '105px', isCurrency: true, fmt: v => v != null ? fmtCurrency(v) : '-', groupEnd: true, noTotal: true },
-    { label: 'MTD',                          key: 'sales_ptd_aed',             align: 'right', minWidth: '105px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-',
-      totalFn: rows => fmtCurrency(rows.reduce((s, r) => s + (Number(r.sales_ptd_aed) || 0), 0)),
+    { label: 'MTD',                          key: 'sales_ptd_ledger_currency', align: 'right', minWidth: '105px', isCurrency: true, fmt: (v, _r, fmtFn = fmtCurrency) => v != null ? fmtFn(v) : '-', noTotal: true },
+    { label: 'YTD',                          key: 'sales_ytd_ledger_currency', align: 'right', minWidth: '105px', isCurrency: true, fmt: (v, _r, fmtFn = fmtCurrency) => v != null ? fmtFn(v) : '-', groupEnd: true, noTotal: true },
+    { label: 'MTD',                          key: 'sales_ptd',                 align: 'right', minWidth: '105px', isCurrency: true, fmt: (v, row, fmtFn = fmtCurrency) => { const val = v ?? row?.sales_ptd_aed; return val != null ? fmtFn(val) : '-'; },
+      totalFn: (rows, fmtFn = fmtCurrency) => fmtFn(rows.reduce((s, r) => s + (Number(r.sales_ptd ?? r.sales_ptd_aed) || 0), 0)),
     },
-    { label: 'YTD',                          key: 'sales_ytd_aed',             align: 'right', minWidth: '105px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-', groupEnd: true,
-      totalFn: rows => fmtCurrency(rows.reduce((s, r) => s + (Number(r.sales_ytd_aed) || 0), 0)),
+    { label: 'YTD',                          key: 'sales_ytd',                 align: 'right', minWidth: '105px', isCurrency: true, fmt: (v, row, fmtFn = fmtCurrency) => { const val = v ?? row?.sales_ytd_aed; return val != null ? fmtFn(val) : '-'; }, groupEnd: true,
+      totalFn: (rows, fmtFn = fmtCurrency) => fmtFn(rows.reduce((s, r) => s + (Number(r.sales_ytd ?? r.sales_ytd_aed) || 0), 0)),
     },
-    { label: 'MTD',                          key: 'target_sales_ptd',          align: 'right', minWidth: '105px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-',
-      totalFn: rows => {
+    { label: 'MTD',                          key: 'target_sales_ptd',          align: 'right', minWidth: '105px', isCurrency: true, fmt: (v, _r, fmtFn = fmtCurrency) => (v != null) ? fmtFn(v) : '-',
+      totalFn: (rows, fmtFn = fmtCurrency) => {
         const sum = rows.reduce((s, r) => s + (Number(r.target_sales_ptd) || 0), 0);
-        return sum > 0 ? fmtCurrency(sum) : '-';
+        return sum > 0 ? fmtFn(sum) : '-';
       },
     },
-    { label: 'YTD',                          key: 'target_sales_ytd',          align: 'right', minWidth: '105px', isCurrency: true, fmt: v => (v != null) ? fmtCurrency(v) : '-', groupEnd: true,
-      totalFn: rows => {
+    { label: 'YTD',                          key: 'target_sales_ytd',          align: 'right', minWidth: '105px', isCurrency: true, fmt: (v, _r, fmtFn = fmtCurrency) => (v != null) ? fmtFn(v) : '-', groupEnd: true,
+      totalFn: (rows, fmtFn = fmtCurrency) => {
         const sum = rows.reduce((s, r) => s + (Number(r.target_sales_ytd) || 0), 0);
-        return sum > 0 ? fmtCurrency(sum) : '-';
+        return sum > 0 ? fmtFn(sum) : '-';
       },
     },
     { label: 'MTD %',                        key: 'variance_target_ptd_pct',   align: 'right', minWidth: '90px',
       fmt: (v, row) => {
         if (v != null && !isNaN(v)) return fmtPctCol(v, 1);
-        if (row && row.sales_ptd_aed != null && row.target_sales_ptd) {
-          const s = Number(row.sales_ptd_aed) || 0;
+        const rawSales = row?.sales_ptd ?? row?.sales_ptd_aed;
+        if (row && rawSales != null && row.target_sales_ptd) {
+          const s = Number(rawSales) || 0;
           const t = Number(row.target_sales_ptd) || 0;
           if (t !== 0) return fmtPctCol(((s - t) / Math.abs(t)) * 100, 1);
         }
         return '-';
       },
       totalFn: rows => {
-        const s = rows.reduce((acc, r) => acc + (Number(r.sales_ptd_aed) || 0), 0);
+        const s = rows.reduce((acc, r) => acc + (Number(r.sales_ptd ?? r.sales_ptd_aed) || 0), 0);
         const t = rows.reduce((acc, r) => acc + (Number(r.target_sales_ptd) || 0), 0);
         if (!t) return '-';
         return fmtPctCol(((s - t) / Math.abs(t)) * 100, 1);
@@ -3117,22 +3125,23 @@ export default function SalesRevenueReport() {
     { label: 'YTD %',                        key: 'variance_target_ytd_pct',   align: 'right', minWidth: '90px', groupEnd: true,
       fmt: (v, row) => {
         if (v != null && !isNaN(v)) return fmtPctCol(v, 1);
-        if (row && row.sales_ytd_aed != null && row.target_sales_ytd) {
-          const s = Number(row.sales_ytd_aed) || 0;
+        const rawSales = row?.sales_ytd ?? row?.sales_ytd_aed;
+        if (row && rawSales != null && row.target_sales_ytd) {
+          const s = Number(rawSales) || 0;
           const t = Number(row.target_sales_ytd) || 0;
           if (t !== 0) return fmtPctCol(((s - t) / Math.abs(t)) * 100, 1);
         }
         return '-';
       },
       totalFn: rows => {
-        const s = rows.reduce((acc, r) => acc + (Number(r.sales_ytd_aed) || 0), 0);
+        const s = rows.reduce((acc, r) => acc + (Number(r.sales_ytd ?? r.sales_ytd_aed) || 0), 0);
         const t = rows.reduce((acc, r) => acc + (Number(r.target_sales_ytd) || 0), 0);
         if (!t) return '-';
         return fmtPctCol(((s - t) / Math.abs(t)) * 100, 1);
       }
     },
     { label: '% Share',                      key: 'percentage',                align: 'right', minWidth: '85px', fmt: v => fmtPctCol(v, 2),
-      totalFn: () => '100.00%'
+      totalFn: rows => fmtPctCol(rows.reduce((s, r) => s + (Number(r.percentage) || 0), 0), 2)
     },
   ];
 
@@ -3151,8 +3160,8 @@ export default function SalesRevenueReport() {
       align: 'right',
       minWidth: '130px',
       isCurrency: true,
-      fmt: v => v != null ? fmtCurrency(v) : '—',
-      totalFn: rows => fmtCurrency(rows.reduce((s, r) => s + (Number(r.sales) || 0), 0)),
+      fmt: (v, _r, fmtFn = fmtCurrency) => v != null ? fmtFn(v) : '—',
+      totalFn: (rows, fmtFn = fmtCurrency) => fmtFn(rows.reduce((s, r) => s + (Number(r.sales) || 0), 0)),
     },
     {
       label: 'TARGET SALES (MTD)',
@@ -3160,10 +3169,10 @@ export default function SalesRevenueReport() {
       align: 'right',
       minWidth: '140px',
       isCurrency: true,
-      fmt: v => (v != null && Number(v) > 0) ? fmtCurrency(v) : '—',
-      totalFn: rows => {
+      fmt: (v, _r, fmtFn = fmtCurrency) => (v != null && Number(v) > 0) ? fmtFn(v) : '—',
+      totalFn: (rows, fmtFn = fmtCurrency) => {
         const s = rows.reduce((acc, r) => acc + (Number(r.target_sales) || 0), 0);
-        return s > 0 ? fmtCurrency(s) : '—';
+        return s > 0 ? fmtFn(s) : '—';
       },
     },
     {
@@ -3172,10 +3181,10 @@ export default function SalesRevenueReport() {
       align: 'right',
       minWidth: '150px',
       isCurrency: true,
-      fmt: v => (v != null && Number(v) > 0) ? fmtCurrency(v) : '—',
-      totalFn: rows => {
+      fmt: (v, _r, fmtFn = fmtCurrency) => (v != null && Number(v) > 0) ? fmtFn(v) : '—',
+      totalFn: (rows, fmtFn = fmtCurrency) => {
         const s = rows.reduce((acc, r) => acc + (Number(r.sales_py) || 0), 0);
-        return s > 0 ? fmtCurrency(s) : '—';
+        return s > 0 ? fmtFn(s) : '—';
       },
     },
     {
@@ -3241,13 +3250,17 @@ export default function SalesRevenueReport() {
     { label: 'Account No.',         key: 'customer_account_number', align: 'left', minWidth: '95px', fmt: v => v ?? '-', noTotal: true },
     { label: 'Legal Entity',        key: 'legal_entity',            align: 'left', minWidth: '120px', whiteSpace: 'normal', fmt: (v, row) => { const x = row.legal_entities || row.legal_entity; return Array.isArray(x) ? x.join(', ') : (x ?? '—'); }, noTotal: true },
     { label: 'Parent Division',     key: 'parent_division',         align: 'left', minWidth: '120px', whiteSpace: 'normal', fmt: (v, row) => { const x = row.parent_divisions || row.parent_division; return Array.isArray(x) ? x.join(', ') : (x ?? '—'); }, noTotal: true },
-    { label: `Sales Revenue (${currentCurrency})`, key: 'sales_aed',               align: 'right', isCurrency: true, fmt: fmtCurrency },
-    { label: `Gross Margin (${currentCurrency})`,  key: 'gross_margin_aed',        align: 'right', isCurrency: true, fmt: fmtCurrency },
+    { label: `Sales Revenue (${currentCurrency})`, key: 'sales',                    align: 'right', isCurrency: true, fmt: (v, r, fmtFn = fmtCurrency) => fmtFn(v ?? r?.sales_aed),
+      totalFn: (rows, fmtFn = fmtCurrency) => fmtFn(rows.reduce((s, r) => s + (Number(r.sales ?? r.sales_aed) || 0), 0))
+    },
+    { label: `Gross Margin (${currentCurrency})`,  key: 'gross_margin',             align: 'right', isCurrency: true, fmt: (v, r, fmtFn = fmtCurrency) => fmtFn(v ?? r?.gross_margin_aed),
+      totalFn: (rows, fmtFn = fmtCurrency) => fmtFn(rows.reduce((s, r) => s + (Number(r.gross_margin ?? r.gross_margin_aed) || 0), 0))
+    },
     { label: 'Gross Margin %',      key: 'gross_margin_pct',        align: 'right',
       fmt: (v, row) => {
         if (!row) return '-';
-        const s = Number(row.sales_aed) || 0;
-        const gm = Number(row.gross_margin_aed) || 0;
+        const s = Number(row.sales ?? row.sales_aed) || 0;
+        const gm = Number(row.gross_margin ?? row.gross_margin_aed) || 0;
         if (s === 0) return '-';
         return fmtP2((gm / s) * 100);
      }, noTotal: true
@@ -3263,7 +3276,7 @@ export default function SalesRevenueReport() {
     { label: 'Legal Entity',     key: 'legal_entity',            align: 'left', minWidth: '120px', whiteSpace: 'normal' },
     { label: 'Parent Division',  key: 'parent_division',         align: 'left', minWidth: '120px', whiteSpace: 'normal', fmt: v => v ?? '—' },
     { label: 'Ledger Currency',  key: 'ledger_currency',         align: 'center', fmt: (v) => v ?? '—' },
-    { label: 'Sales in Ledger Currency', key: 'sales_ledger_currency', align: 'right',
+    { label: 'Sales in Ledger Currency', key: 'sales_ledger_currency', align: 'right', noTotal: true,
       fmt: (v, row) => {
         const cur = row.ledger_currency || '';
         return (v !== null && v !== undefined)
@@ -3345,21 +3358,21 @@ export default function SalesRevenueReport() {
     // Achievement (Actuals)
     {
       label: `Sales (${rc})`,
-      key: 'sales_aed',
+      key: 'sales',
       align: 'right',
       minWidth: '115px',
       isCurrency: true,
-      fmt: (v, row) => fmtC2(v ?? row.sales_ptd_aed ?? row.sales),
-      totalFn: rows => fmtC2(rows.reduce((s, r) => s + (Number(r.sales_aed ?? r.sales_ptd_aed ?? r.sales) || 0), 0)),
+      fmt: (v, row, fmtFn = fmtC2) => fmtFn(v ?? row.sales_ptd ?? row.sales_aed ?? row.sales_ptd_aed),
+      totalFn: (rows, fmtFn = fmtC2) => fmtFn(rows.reduce((s, r) => s + (Number(r.sales ?? r.sales_ptd ?? r.sales_aed ?? r.sales_ptd_aed) || 0), 0)),
     },
     {
       label: `GM (${rc})`,
-      key: 'gross_margin_aed',
+      key: 'gross_margin',
       align: 'right',
       minWidth: '115px',
       isCurrency: true,
-      fmt: (v, row) => fmtC2(v ?? row.gross_margin_ptd_aed ?? row.gross_margin),
-      totalFn: rows => fmtC2(rows.reduce((s, r) => s + (Number(r.gross_margin_aed ?? r.gross_margin_ptd_aed ?? r.gross_margin) || 0), 0)),
+      fmt: (v, row, fmtFn = fmtC2) => fmtFn(v ?? row.gross_margin_ptd ?? row.gross_margin_aed ?? row.gross_margin_ptd_aed),
+      totalFn: (rows, fmtFn = fmtC2) => fmtFn(rows.reduce((s, r) => s + (Number(r.gross_margin ?? r.gross_margin_ptd ?? r.gross_margin_aed ?? r.gross_margin_ptd_aed) || 0), 0)),
     },
     {
       label: 'GM %',
@@ -3369,8 +3382,8 @@ export default function SalesRevenueReport() {
       groupEnd: true,
       fmt: (v, row) => fmtP2(v ?? row.gross_margin_ptd_pct),
       totalFn: rows => {
-        const totalSales = rows.reduce((s, r) => s + (Number(r.sales_aed ?? r.sales_ptd_aed ?? r.sales) || 0), 0);
-        const totalGm = rows.reduce((s, r) => s + (Number(r.gross_margin_aed ?? r.gross_margin_ptd_aed ?? r.gross_margin) || 0), 0);
+        const totalSales = rows.reduce((s, r) => s + (Number(r.sales ?? r.sales_ptd ?? r.sales_aed ?? r.sales_ptd_aed) || 0), 0);
+        const totalGm = rows.reduce((s, r) => s + (Number(r.gross_margin ?? r.gross_margin_ptd ?? r.gross_margin_aed ?? r.gross_margin_ptd_aed) || 0), 0);
         if (totalSales > 0) return fmtP2((totalGm / totalSales) * 100);
         return '—';
       },
@@ -3378,34 +3391,34 @@ export default function SalesRevenueReport() {
     // Target
     {
       label: 'Target Sales',
-      key: 'target_sales_ptd_aed',
+      key: 'target_sales_ptd',
       align: 'right',
       minWidth: '115px',
       isCurrency: true,
-      fmt: (v, row) => {
+      fmt: (v, row, fmtFn = fmtC2) => {
         if (!isTargetApplicable(row)) return '—';
-        return fmtC2(v ?? row.target_sales_aed ?? row.target_sales_ptd ?? row.sales_target);
+        return fmtFn(v ?? row.target_sales_ptd_aed ?? row.target_sales_aed ?? row.sales_target);
       },
-      totalFn: rows => {
+      totalFn: (rows, fmtFn = fmtC2) => {
         const validRows = rows.filter(isTargetApplicable);
         if (validRows.length === 0) return '—';
-        return fmtC2(validRows.reduce((s, r) => s + (Number(r.target_sales_ptd_aed ?? r.target_sales_aed ?? r.target_sales_ptd ?? r.sales_target) || 0), 0));
+        return fmtFn(validRows.reduce((s, r) => s + (Number(r.target_sales_ptd ?? r.target_sales_ptd_aed ?? r.target_sales_aed ?? r.sales_target) || 0), 0));
       },
     },
     {
       label: 'Target GM',
-      key: 'target_gross_margin_ptd_aed',
+      key: 'target_gross_margin_ptd',
       align: 'right',
       minWidth: '115px',
       isCurrency: true,
-      fmt: (v, row) => {
+      fmt: (v, row, fmtFn = fmtC2) => {
         if (!isTargetApplicable(row)) return '—';
-        return fmtC2(v ?? row.target_gm_aed ?? row.target_gross_margin ?? row.gm_target);
+        return fmtFn(v ?? row.target_gross_margin_ptd_aed ?? row.target_gm_aed ?? row.target_gross_margin ?? row.gm_target);
       },
-      totalFn: rows => {
+      totalFn: (rows, fmtFn = fmtC2) => {
         const validRows = rows.filter(isTargetApplicable);
         if (validRows.length === 0) return '—';
-        return fmtC2(validRows.reduce((s, r) => s + (Number(r.target_gross_margin_ptd_aed ?? r.target_gm_aed ?? r.target_gross_margin ?? r.gm_target) || 0), 0));
+        return fmtFn(validRows.reduce((s, r) => s + (Number(r.target_gross_margin_ptd ?? r.target_gross_margin_ptd_aed ?? r.target_gm_aed ?? r.target_gross_margin ?? r.gm_target) || 0), 0));
       },
     },
     {
@@ -3421,8 +3434,8 @@ export default function SalesRevenueReport() {
       totalFn: rows => {
         const validRows = rows.filter(isTargetApplicable);
         if (validRows.length === 0) return '—';
-        const totalSales = validRows.reduce((s, r) => s + (Number(r.target_sales_ptd_aed ?? r.target_sales_aed ?? r.target_sales_ptd ?? r.sales_target) || 0), 0);
-        const totalGm = validRows.reduce((s, r) => s + (Number(r.target_gross_margin_ptd_aed ?? r.target_gm_aed ?? r.target_gross_margin ?? r.gm_target) || 0), 0);
+        const totalSales = validRows.reduce((s, r) => s + (Number(r.target_sales_ptd ?? r.target_sales_ptd_aed ?? r.target_sales_aed ?? r.sales_target) || 0), 0);
+        const totalGm = validRows.reduce((s, r) => s + (Number(r.target_gross_margin_ptd ?? r.target_gross_margin_ptd_aed ?? r.target_gm_aed ?? r.target_gross_margin ?? r.gm_target) || 0), 0);
         if (totalSales > 0) return fmtP2((totalGm / totalSales) * 100);
         return '—';
       },
@@ -3430,15 +3443,15 @@ export default function SalesRevenueReport() {
     // Variance (rely completely on backend values if possible, with % variance against target in brackets)
     {
       label: 'Sales',
-      key: 'variance_target_ptd_aed',
+      key: 'variance_target_ptd',
       align: 'right',
       minWidth: '140px',
-      fmt: (v, row) => {
+      fmt: (v, row, fmtFn = fmtC2) => {
         if (!isTargetApplicable(row)) return '—';
-        let val = v ?? row.variance_target_sales ?? row.variance_sales_aed;
-        const targetSales = Number(row.target_sales_ptd_aed ?? row.target_sales_aed ?? row.target_sales_ptd ?? row.sales_target ?? 0);
+        let val = v ?? row.variance_target_ptd_aed ?? row.variance_target_sales ?? row.variance_sales_aed;
+        const targetSales = Number(row.target_sales_ptd ?? row.target_sales_ptd_aed ?? row.target_sales_aed ?? row.sales_target ?? 0);
         if (val == null) {
-          const actualSales = Number(row.sales_aed ?? row.sales_ptd_aed ?? row.sales ?? 0);
+          const actualSales = Number(row.sales ?? row.sales_ptd ?? row.sales_aed ?? row.sales_ptd_aed ?? 0);
           val = actualSales - targetSales;
         } else {
           val = Number(val);
@@ -3460,24 +3473,24 @@ export default function SalesRevenueReport() {
 
         return (
           <span style={{ color, fontWeight: 600, whiteSpace: 'nowrap' }}>
-            {fmtC2(val)}
+            {fmtFn(val)}
             {pctText && <span style={{ fontSize: '0.82em', fontWeight: 500, marginLeft: 4, opacity: 0.9 }}>{pctText}</span>}
           </span>
         );
       },
-      totalFn: rows => {
+      totalFn: (rows, fmtFn = fmtC2) => {
         const validRows = rows.filter(isTargetApplicable);
         if (validRows.length === 0) return '—';
         const sumVar = validRows.reduce((s, r) => {
-          let v = r.variance_target_ptd_aed ?? r.variance_sales ?? r.variance_target_sales ?? r.variance_sales_aed;
+          let v = r.variance_target_ptd ?? r.variance_target_ptd_aed ?? r.variance_sales ?? r.variance_target_sales ?? r.variance_sales_aed;
           if (v == null) {
-            const actualSales = Number(r.sales_aed ?? r.sales_ptd_aed ?? r.sales ?? 0);
-            const targetSales = Number(r.target_sales_ptd_aed ?? r.target_sales_aed ?? r.target_sales_ptd ?? r.sales_target ?? 0);
+            const actualSales = Number(r.sales ?? r.sales_ptd ?? r.sales_aed ?? r.sales_ptd_aed ?? 0);
+            const targetSales = Number(r.target_sales_ptd ?? r.target_sales_ptd_aed ?? r.target_sales_aed ?? r.sales_target ?? 0);
             v = actualSales - targetSales;
           }
           return s + (Number(v) || 0);
         }, 0);
-        const sumTarget = validRows.reduce((s, r) => s + (Number(r.target_sales_ptd_aed ?? r.target_sales_aed ?? r.target_sales_ptd ?? r.sales_target) || 0), 0);
+        const sumTarget = validRows.reduce((s, r) => s + (Number(r.target_sales_ptd ?? r.target_sales_ptd_aed ?? r.target_sales_aed ?? r.sales_target) || 0), 0);
         const color = sumVar < 0 ? '#ef4444' : sumVar > 0 ? '#10b981' : '#64748b';
         let pctText = '';
         if (sumTarget !== 0) {
@@ -3489,7 +3502,7 @@ export default function SalesRevenueReport() {
         }
         return (
           <span style={{ color, fontWeight: 800, whiteSpace: 'nowrap' }}>
-            {fmtC2(sumVar)}
+            {fmtFn(sumVar)}
             {pctText && <span style={{ fontSize: '0.82em', fontWeight: 600, marginLeft: 4, opacity: 0.9 }}>{pctText}</span>}
           </span>
         );
@@ -3497,15 +3510,15 @@ export default function SalesRevenueReport() {
     },
     {
       label: 'GM',
-      key: 'variance_target_gross_margin_ptd_aed',
+      key: 'variance_target_gross_margin_ptd',
       align: 'right',
       minWidth: '140px',
-      fmt: (v, row) => {
+      fmt: (v, row, fmtFn = fmtC2) => {
         if (!isTargetApplicable(row)) return '—';
-        let val = v ?? row.variance_target_gm ?? row.variance_gm_aed;
-        const targetGm = Number(row.target_gross_margin_ptd_aed ?? row.target_gm_aed ?? row.target_gross_margin ?? row.gm_target ?? 0);
+        let val = v ?? row.variance_target_gross_margin_ptd_aed ?? row.variance_target_gm ?? row.variance_gm_aed;
+        const targetGm = Number(row.target_gross_margin_ptd ?? row.target_gross_margin_ptd_aed ?? row.target_gm_aed ?? row.target_gross_margin ?? row.gm_target ?? 0);
         if (val == null) {
-          const actualGm = Number(row.gross_margin_aed ?? row.gross_margin_ptd_aed ?? row.gross_margin ?? 0);
+          const actualGm = Number(row.gross_margin ?? row.gross_margin_ptd ?? row.gross_margin_aed ?? row.gross_margin_ptd_aed ?? 0);
           val = actualGm - targetGm;
         } else {
           val = Number(val);
@@ -3525,24 +3538,24 @@ export default function SalesRevenueReport() {
 
         return (
           <span style={{ color, fontWeight: 600, whiteSpace: 'nowrap' }}>
-            {fmtC2(val)}
+            {fmtFn(val)}
             {pctText && <span style={{ fontSize: '0.82em', fontWeight: 500, marginLeft: 4, opacity: 0.9 }}>{pctText}</span>}
           </span>
         );
       },
-      totalFn: rows => {
+      totalFn: (rows, fmtFn = fmtC2) => {
         const validRows = rows.filter(isTargetApplicable);
         if (validRows.length === 0) return '—';
         const sumVar = validRows.reduce((s, r) => {
-          let v = r.variance_target_gross_margin_ptd_aed ?? r.variance_gm ?? r.variance_target_gm ?? r.variance_gm_aed;
+          let v = r.variance_target_gross_margin_ptd ?? r.variance_target_gross_margin_ptd_aed ?? r.variance_gm ?? r.variance_target_gm ?? r.variance_gm_aed;
           if (v == null) {
-            const actualGm = Number(r.gross_margin_aed ?? r.gross_margin_ptd_aed ?? r.gross_margin ?? 0);
-            const targetGm = Number(r.target_gross_margin_ptd_aed ?? r.target_gm_aed ?? r.target_gross_margin ?? r.gm_target) || 0;
+            const actualGm = Number(r.gross_margin ?? r.gross_margin_ptd ?? r.gross_margin_aed ?? r.gross_margin_ptd_aed ?? 0);
+            const targetGm = Number(r.target_gross_margin_ptd ?? r.target_gross_margin_ptd_aed ?? r.target_gm_aed ?? r.target_gross_margin ?? r.gm_target) || 0;
             v = actualGm - targetGm;
           }
           return s + (Number(v) || 0);
         }, 0);
-        const sumTarget = validRows.reduce((s, r) => s + (Number(r.target_gross_margin_ptd_aed ?? r.target_gm_aed ?? r.target_gross_margin ?? r.gm_target) || 0), 0);
+        const sumTarget = validRows.reduce((s, r) => s + (Number(r.target_gross_margin_ptd ?? r.target_gross_margin_ptd_aed ?? r.target_gm_aed ?? r.target_gross_margin ?? r.gm_target) || 0), 0);
         const color = sumVar < 0 ? '#ef4444' : sumVar > 0 ? '#10b981' : '#64748b';
         let pctText = '';
         if (sumTarget !== 0) {
@@ -3554,7 +3567,7 @@ export default function SalesRevenueReport() {
         }
         return (
           <span style={{ color, fontWeight: 800, whiteSpace: 'nowrap' }}>
-            {fmtC2(sumVar)}
+            {fmtFn(sumVar)}
             {pctText && <span style={{ fontSize: '0.82em', fontWeight: 600, marginLeft: 4, opacity: 0.9 }}>{pctText}</span>}
           </span>
         );
@@ -4836,9 +4849,9 @@ export default function SalesRevenueReport() {
 
             // Map subdivisionRawData rows — field names from /subdivision-detail endpoint
             const detailRows2 = [...subdivisionRawData].map(r => {
-              const salesPtdAed = n(r, 'sales_ptd_aed', 'sales_aed');
+              const salesPtdAed = n(r, 'sales_ptd', 'sales_ptd_aed', 'sales', 'sales_aed');
               const targetSalesPtd = n(r, 'target_sales_ptd', 'target_sales_ptd_aed', 'target_sales', 'sales_target', 'target');
-              const salesYtdAed = n(r, 'sales_ytd_aed');
+              const salesYtdAed = n(r, 'sales_ytd', 'sales_ytd_aed');
               const targetSalesYtd = n(r, 'target_sales_ytd', 'target_sales_ytd_aed');
               const vPtd = n(r, 'variance_target_ptd_pct') ?? (
                 (salesPtdAed != null && targetSalesPtd)
@@ -4941,7 +4954,7 @@ export default function SalesRevenueReport() {
                   </tbody>
                   <tfoot>
                     <tr>
-                      <td style={{ ...TD_FOOT, textAlign: 'left', width: '180px', maxWidth: '200px' }}>Total</td>
+                      <td style={{ ...TD_FOOT, textAlign: 'left', width: '180px', maxWidth: '200px' }}>Total ({detailRows2.length} Sub-Divisions)</td>
                       <td style={{ ...TD_FOOT, textAlign: 'left', width: '130px' }}>—</td>
                       <td style={{ ...TD_FOOT, textAlign: 'left', width: '120px' }}>—</td>
                       <td style={{ ...TD_FOOT, textAlign: 'center', width: '65px' }}>—</td>
@@ -4972,7 +4985,7 @@ export default function SalesRevenueReport() {
                         })()}
                       </td>
                       <td style={{ ...TD_FOOT, textAlign: 'right', width: '80px' }}>
-                        100.00%
+                        {fmtPctCol(detailRows2.reduce((s, r) => s + (Number(r.pct) || 0), 0), 2)}
                       </td>
                     </tr>
                   </tfoot>

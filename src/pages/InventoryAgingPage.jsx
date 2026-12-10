@@ -734,12 +734,32 @@ export default function InventoryOverview() {
         ];
       });
 
+      const totalCur = filtered.reduce((s, item) => s + Number(item.current_value || 0), 0);
+      const totalPrev = filtered.reduce((s, item) => s + (item.previous_as_on_date ? Number(item.previous_value || 0) : 0), 0);
+      const hasPrevAny = filtered.some(item => Boolean(item.previous_as_on_date));
+      const totalVar = hasPrevAny ? (totalCur - totalPrev) : null;
+      const totalVarPct = (hasPrevAny && totalPrev !== 0) ? ((totalCur - totalPrev) / totalPrev) * 100 : null;
+      const totalMonthTotals = MOM_MONTHS.map(m => {
+        const vals = dataRows.map(r => r[2 + MOM_MONTHS.indexOf(m)]).filter(v => typeof v === "number" && !isNaN(v));
+        return vals.length > 0 ? vals.reduce((s, v) => s + v, 0) : "-";
+      });
+      const totalRow = [
+        "",
+        "Total",
+        ...totalMonthTotals,
+        Math.round(totalCur / scale),
+        hasPrevAny ? Math.round(totalPrev / scale) : "-",
+        totalVar !== null ? Math.round(totalVar / scale) : "-",
+        totalVarPct !== null ? `${totalVarPct > 0 ? "+" : ""}${Math.round(totalVarPct)}%` : "-"
+      ];
+
       const ws = XLSX.utils.aoa_to_sheet([
         [`Inventory Value by Parent Division - Month-on-Month (${momYear})`],
         [`Reporting Currency: ${momCurrencyMode === 'AED_MILLIONS' ? `${currentCurrency} Millions` : currentCurrency} | Generated: ${new Date().toLocaleDateString()}`],
         [],
         headerRow,
-        ...dataRows
+        ...dataRows,
+        ...(dataRows.length > 0 ? [totalRow] : [])
       ]);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, "Inventory_MoM");
@@ -6898,7 +6918,7 @@ const detailsSource = modalFilteredDetails || [];
                                   <td style={{ padding: "10px 10px", textAlign: "right", color: "#1e293b", fontVariantNumeric: "tabular-nums" }}>
                                     {Math.round(totalSum / scale).toLocaleString("en-US")}
                                   </td>
-                                  <td style={{ padding: "10px 10px", textAlign: "right", color: "#1e293b" }}>100.0%</td>
+                                  <td style={{ padding: "10px 10px", textAlign: "right", color: "#1e293b" }}>{rows.reduce((s, r) => s + (Number(r.pct) || 0), 0).toFixed(1)}%</td>
                                   <td style={{ padding: "10px 10px", textAlign: "right", color: "#334155", fontVariantNumeric: "tabular-nums" }}>
                                     {totalItems.toLocaleString("en-US")}
                                   </td>
@@ -7210,7 +7230,7 @@ const detailsSource = modalFilteredDetails || [];
                                   <td style={{ padding: "10px 10px", textAlign: "right", color: "#1e293b", fontVariantNumeric: "tabular-nums" }}>
                                     {Math.round(sumTotal / scale).toLocaleString("en-US")}
                                   </td>
-                                  <td style={{ padding: "10px 10px", textAlign: "center", color: "#1e3a8a" }}>100.0%</td>
+                                  <td style={{ padding: "10px 10px", textAlign: "center", color: "#1e3a8a" }}>{rows.reduce((s, r) => s + (Number(r.pctTotal) || 0), 0).toFixed(1)}%</td>
                                   <td style={{ padding: "10px 10px", textAlign: "right", color: "#16a34a", fontVariantNumeric: "tabular-nums" }}>
                                     {Math.round((sumCurrent + sumActive) / scale).toLocaleString("en-US")}
                                   </td>
@@ -7372,7 +7392,7 @@ const detailsSource = modalFilteredDetails || [];
                                   <td style={{ padding: "10px 10px", textAlign: "right", color: "#1e293b", fontVariantNumeric: "tabular-nums" }}>
                                     {Math.round(sumVal / scale).toLocaleString("en-US")}
                                   </td>
-                                  <td style={{ padding: "10px 10px", textAlign: "right", color: "#1e293b" }}>100.0%</td>
+                                  <td style={{ padding: "10px 10px", textAlign: "right", color: "#1e293b" }}>{rows.reduce((s, r) => s + (Number(r.pctTotal) || 0), 0).toFixed(1)}%</td>
                                   <td style={{ padding: "10px 10px", textAlign: "right", color: "#334155", fontVariantNumeric: "tabular-nums" }}>
                                     {Math.round(sumQty).toLocaleString("en-US")}
                                   </td>
@@ -7936,6 +7956,7 @@ const detailsSource = modalFilteredDetails || [];
                                     <tr style={{ fontWeight: 800, borderTop: "3px solid #1e3a8a", background: "#eff6ff", boxShadow: "0 -2px 6px rgba(0,0,0,0.06)" }}>
                                       <td colSpan={6} style={{ padding: "9px 10px", color: "#1e3a8a", background: "#eff6ff" }}>Total (Full Inventory)</td>
                                       <td style={{ padding: "9px 10px", textAlign: "right", color: "#1e3a8a", background: "#eff6ff" }}>{qty ? Math.round(qty).toLocaleString("en-US") : "-"}</td>
+                                      <td style={{ padding: "9px 10px", background: "#eff6ff" }} />
                                       <td style={{ padding: "9px 10px", textAlign: "right", color: "#1e293b", background: "#eff6ff" }}>{formatDetailVal(totalVal)}</td>
                                       <td style={{ padding: "9px 6px", textAlign: "right", color: "#1e293b", background: "#eff6ff" }}>{formatDetailVal(d30)}</td>
                                       <td style={{ padding: "9px 6px", textAlign: "right", color: "#1e293b", background: "#eff6ff" }}>{formatDetailVal(d60)}</td>

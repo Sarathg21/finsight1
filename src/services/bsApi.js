@@ -679,11 +679,15 @@ export async function fetchBSDrilldown(filters) {
   const activeLG = active(filters.legalGroup);
   const resolvedLG = activeLG !== undefined ? activeLG : (filters.allowedLegalGroups || getUserAllowedLegalGroups());
 
-  const params = {
+  const accountCodes = String(filters.accountCode || '')
+    .split(',')
+    .map(c => c.trim())
+    .filter(Boolean);
+
+  const baseParams = {
     period:             periodVal,
     period_name:        periodVal,
     currency:           filters.currency,
-    account_code:       filters.accountCode,
     ledger:             filters.ledger || undefined,
     sort_by:            filters.sortBy  || 'balance_amount',
     sort_dir:           filters.sortDir || 'desc',
@@ -693,10 +697,32 @@ export async function fetchBSDrilldown(filters) {
     parent_division_id: active(filters.parentDivision),
     subdivision_id:     active(filters.subdivision),
   };
-  const res = await apiCall('/api/bs/drilldown', params);
-  const raw = res?.data ?? res;
-  if (import.meta.env.DEV) console.log('[bsApi] fetchBSDrilldown raw response:', JSON.stringify(raw, null, 2)?.slice(0, 2000));
-  if (!raw || typeof raw !== 'object') return raw;
+
+  let raw;
+  let mergedMultiRows = null;
+  let mergedMultiTotal = null;
+
+  if (accountCodes.length > 1) {
+    const responses = await Promise.all(
+      accountCodes.map(code => apiCall('/api/bs/drilldown', { ...baseParams, account_code: code }))
+    );
+    const unwrapped = responses.map(r => r?.data ?? r).filter(Boolean);
+    raw = unwrapped.find(r => r && typeof r === 'object' && !Array.isArray(r)) || {};
+    mergedMultiRows = unwrapped.flatMap(r => (Array.isArray(r) ? r : (r?.data ?? r?.rows ?? [])));
+    mergedMultiRows.sort((a, b) => Math.abs(Number(b.balance_amount) || 0) - Math.abs(Number(a.balance_amount) || 0));
+    mergedMultiTotal = unwrapped.reduce((s, r) => {
+      if (Array.isArray(r)) return s + r.reduce((rs, row) => rs + (Number(row.balance_amount) || 0), 0);
+      const t = r.consolidated_balance ?? r.total_amount;
+      if (t !== undefined && t !== null) return s + Number(t);
+      const rowsArr = r.data ?? r.rows ?? [];
+      return s + rowsArr.reduce((rs, row) => rs + (Number(row.balance_amount) || 0), 0);
+    }, 0);
+  } else {
+    const res = await apiCall('/api/bs/drilldown', { ...baseParams, account_code: accountCodes[0] ?? filters.accountCode });
+    raw = res?.data ?? res;
+    if (import.meta.env.DEV) console.log('[bsApi] fetchBSDrilldown raw response:', JSON.stringify(raw, null, 2)?.slice(0, 2000));
+    if (!raw || typeof raw !== 'object') return raw;
+  }
 
   // Normalise live-backend field names → frontend-expected names.
   // Backend (bs_repo.py fetch_bs_drilldown) returns:
@@ -707,9 +733,9 @@ export async function fetchBSDrilldown(filters) {
   //   data.data (rows), data.consolidated_balance, data.period_name,
   //   row.ledger_code, row.abs_pct_of_total
 
-  const isArr = Array.isArray(raw);
-  const sourceRows = isArr ? raw : (raw.data ?? raw.rows ?? []);
-  const totalAmt = raw.consolidated_balance ?? raw.total_amount ?? (isArr ? sourceRows.reduce((sum, r) => sum + (r.balance_amount || 0), 0) : 0);
+  const isArr = mergedMultiRows !== null ? false : Array.isArray(raw);
+  const sourceRows = mergedMultiRows !== null ? mergedMultiRows : (isArr ? raw : (raw.data ?? raw.rows ?? []));
+  const totalAmt = mergedMultiTotal !== null ? mergedMultiTotal : (raw.consolidated_balance ?? raw.total_amount ?? (isArr ? sourceRows.reduce((sum, r) => sum + (Number(r.balance_amount) || 0), 0) : 0));
 
   const normRows = sourceRows.map((row) => {
     const amt = Number(row.balance_amount) || 0;
