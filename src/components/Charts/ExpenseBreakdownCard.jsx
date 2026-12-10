@@ -3,33 +3,113 @@ import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Sector } from 'recharts';
 import { fetchPLStatement } from '../../services/plApi';
 
-/**
- * ExpenseBreakdownCard.jsx
- * Enterprise Quality Donut Chart for Expense Breakdown
- */
-
 const RAW_COLORS = {
-  'Employee Cost': '#6366F1',     // Indigo
-  'Sales & Marketing': '#10B981', // Emerald Green
-  'Admin Expenses': '#F59E0B',    // Amber
-  'Finance Cost': '#0EA5E9',      // Sky Blue
-  'Depreciation': '#A855F7',      // Light Purple
-  'Others': '#EF4444',            // Coral Red
+  'Employee Cost': '#6366F1',
+  'Sales & Marketing': '#10B981',
+  'Admin Expenses': '#F59E0B',
+  'Finance Cost': '#0EA5E9',
+  'Depreciation': '#A855F7',
+  'Others': '#EF4444',
 };
-const FALLBACK_COLORS = ['#6366F1', '#10B981', '#F59E0B', '#0EA5E9', '#A855F7', '#EF4444'];
 
-const getColor = (name, index) => RAW_COLORS[name] || FALLBACK_COLORS[index % FALLBACK_COLORS.length];
+const FALLBACK_COLORS = [
+  '#6366F1', '#10B981', '#F59E0B',
+  '#0EA5E9', '#A855F7', '#EF4444'
+];
 
-// Custom Active Shape (expanding the outerRadius on hover)
+const getColor = (name, index) =>
+  RAW_COLORS[name] || FALLBACK_COLORS[index % FALLBACK_COLORS.length];
+
+/* ---------------------------------------------
+   Numeric helpers
+--------------------------------------------- */
+
+const toNumberOrNull = (value) => {
+  if (
+    value === null ||
+    value === undefined ||
+    (typeof value === 'string' && value.trim() === '')
+  ) {
+    return null;
+  }
+
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+};
+
+const getFirstValidValue = (...values) => {
+  for (const value of values) {
+    const number = toNumberOrNull(value);
+    if (number !== null) return number;
+  }
+
+  return null;
+};
+
+// Prefer selected-currency fields.
+// Fall back to AED fields only when selected-currency fields
+// are not available.
+const getCurrencyAmount = (row, baseField, selectedCurrency) => {
+  const normalizedCurrency = String(selectedCurrency || 'AED').toLowerCase();
+
+  const currencyField = `${baseField}_${normalizedCurrency}`;
+  const aedField = `${baseField}_aed`;
+
+  const selectedValue = toNumberOrNull(row?.[currencyField]);
+
+  if (selectedValue !== null) {
+    return {
+      value: selectedValue,
+      currency: selectedCurrency,
+      source: currencyField,
+    };
+  }
+
+  // Generic fields are treated as selected-currency values.
+  const genericValue = toNumberOrNull(row?.[baseField]);
+
+  if (genericValue !== null) {
+    return {
+      value: genericValue,
+      currency: selectedCurrency,
+      source: baseField,
+    };
+  }
+
+  const aedValue = toNumberOrNull(row?.[aedField]);
+
+  if (aedValue !== null) {
+    return {
+      value: aedValue,
+      currency: 'AED',
+      source: aedField,
+    };
+  }
+
+  return {
+    value: null,
+    currency: selectedCurrency,
+    source: null,
+  };
+};
+
+/* ---------------------------------------------
+   Active donut shape
+--------------------------------------------- */
+
 const renderActiveShape = (props) => {
-  const { cx, cy, innerRadius, outerRadius, startAngle, endAngle, fill } = props;
+  const {
+    cx, cy, innerRadius, outerRadius,
+    startAngle, endAngle, fill
+  } = props;
+
   return (
     <g>
       <Sector
         cx={cx}
         cy={cy}
         innerRadius={innerRadius}
-        outerRadius={outerRadius + 4} // Subtly expands outward
+        outerRadius={outerRadius + 4}
         startAngle={startAngle}
         endAngle={endAngle}
         fill={fill}
@@ -42,12 +122,20 @@ const renderActiveShape = (props) => {
   );
 };
 
-// Glassmorphic Custom Tooltip
+/* ---------------------------------------------
+   Donut tooltip
+--------------------------------------------- */
+
 const GlassTooltip = ({ active, payload, currency }) => {
   if (!active || !payload?.length) return null;
+
   const data = payload[0].payload;
 
-  const fmtVal = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(data.amount);
+  const fmtVal = data.amount === null
+    ? '—'
+    : new Intl.NumberFormat('en-US', {
+      maximumFractionDigits: 0,
+    }).format(data.amount);
 
   return (
     <div style={{
@@ -63,67 +151,116 @@ const GlassTooltip = ({ active, payload, currency }) => {
       zIndex: 1000,
       minWidth: 280,
       maxWidth: 320,
-      animation: 'plTooltipFadeScale 0.25s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards'
     }}>
-      <style>{`
-        @keyframes plTooltipFadeScale {
-          from { opacity: 0; transform: scale(0.96) translateY(4px); }
-          to { opacity: 1; transform: scale(1) translateY(0); }
-        }
-      `}</style>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
-        <div style={{ width: 14, height: 14, borderRadius: 4, background: data.fill, flexShrink: 0 }} />
-        <span style={{ fontSize: '18px', fontWeight: 700, color: '#0f172a', lineHeight: 1 }}>{data.name}</span>
-      </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-        <span style={{ fontSize: '13px', color: '#64748b', fontWeight: 500 }}>Amount</span>
-        <span style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-          {currency} {fmtVal}
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        marginBottom: 16,
+      }}>
+        <div style={{
+          width: 14,
+          height: 14,
+          borderRadius: 4,
+          background: data.fill,
+          flexShrink: 0,
+        }} />
+
+        <span style={{
+          fontSize: 18,
+          fontWeight: 700,
+          color: '#0f172a',
+        }}>
+          {data.name}
         </span>
       </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span style={{ fontSize: '13px', color: '#64748b', fontWeight: 500 }}>Share</span>
-        <span style={{ fontSize: '16px', fontWeight: 700, color: data.fill, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-          {data.calculatedPct}%
+
+      <div style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        marginBottom: 14,
+      }}>
+        <span style={{ fontSize: 13, color: '#64748b' }}>
+          Amount
+        </span>
+
+        <span style={{
+          fontSize: 16,
+          fontWeight: 700,
+          color: '#0f172a',
+        }}>
+          {data.currency || currency} {fmtVal}
+        </span>
+      </div>
+
+      <div style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+      }}>
+        <span style={{ fontSize: 13, color: '#64748b' }}>
+          Share
+        </span>
+
+        <span style={{
+          fontSize: 16,
+          fontWeight: 700,
+          color: data.fill,
+        }}>
+          {data.calculatedPct === null
+            ? '—'
+            : `${data.calculatedPct}%`}
         </span>
       </div>
     </div>
   );
 };
 
-// Variance tooltip used for Budget Status percentages.
-// It keeps the underlying API variance untouched while explaining the
-// Actual, Target, Variance and displayed Variance % values on hover.
+/* ---------------------------------------------
+   Budget variance tooltip
+--------------------------------------------- */
+
 const VarianceTooltip = ({ item, currency, children }) => {
   const [open, setOpen] = useState(false);
 
   const formatAmount = (value) => {
-    if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
-    return `${currency} ${new Intl.NumberFormat('en-US', {
+    if (value === null || value === undefined) return '—';
+
+    const number = toNumberOrNull(value);
+    if (number === null) return '—';
+
+    return `${item?.currency || currency} ${new Intl.NumberFormat('en-US', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
-    }).format(Number(value))}`;
+    }).format(number)}`;
   };
 
-  const targetIsImmaterial = item?.budget !== null && item?.budget !== undefined
-    && Number.isFinite(Number(item.budget))
-    && Math.abs(Number(item.budget)) < 1000;
+  const target = toNumberOrNull(item?.budget);
+
+  const targetIsImmaterial =
+    target !== null && Math.abs(target) < 1000;
+
+  const variancePct = toNumberOrNull(item?.variancePct);
 
   const variancePctText = targetIsImmaterial
     ? 'N/M (target is immaterial)'
-    : item?.variancePct !== null && item?.variancePct !== undefined && Number.isFinite(Number(item.variancePct))
-      ? `${Number(item.variancePct).toFixed(2)}%`
+    : variancePct !== null
+      ? `${variancePct.toFixed(2)}%`
       : '—';
 
   return (
     <span
-      style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}
+      style={{
+        position: 'relative',
+        display: 'inline-flex',
+        alignItems: 'center',
+      }}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
       onFocus={() => setOpen(true)}
       onBlur={() => setOpen(false)}
     >
       {children}
+
       {open && (
         <span
           role="tooltip"
@@ -141,25 +278,50 @@ const VarianceTooltip = ({ item, currency, children }) => {
             pointerEvents: 'none',
             fontSize: '0.65rem',
             lineHeight: 1.45,
-            fontWeight: 500,
           }}
         >
-          <div style={{ fontWeight: 800, fontSize: '0.68rem', marginBottom: 7, color: '#fff' }}>
+          <div style={{
+            fontWeight: 800,
+            marginBottom: 7,
+          }}>
             {item?.label || 'Variance Details'}
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 12, rowGap: 4 }}>
-            <span style={{ color: '#cbd5e1' }}>Actual</span>
-            <span style={{ textAlign: 'right', fontWeight: 700 }}>{formatAmount(item?.actual)}</span>
-            <span style={{ color: '#cbd5e1' }}>Target</span>
-            <span style={{ textAlign: 'right', fontWeight: 700 }}>{formatAmount(item?.budget)}</span>
-            <span style={{ color: '#cbd5e1' }}>Variance</span>
-            <span style={{ textAlign: 'right', fontWeight: 700 }}>{formatAmount(item?.variance)}</span>
-            <span style={{ color: '#cbd5e1' }}>Variance %</span>
-            <span style={{ textAlign: 'right', fontWeight: 700 }}>{variancePctText}</span>
+
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: 'auto 1fr',
+            columnGap: 12,
+            rowGap: 4,
+          }}>
+            <span>Actual</span>
+            <span style={{ textAlign: 'right' }}>
+              {formatAmount(item?.actual)}
+            </span>
+
+            <span>Target</span>
+            <span style={{ textAlign: 'right' }}>
+              {formatAmount(item?.budget)}
+            </span>
+
+            <span>Variance</span>
+            <span style={{ textAlign: 'right' }}>
+              {formatAmount(item?.variance)}
+            </span>
+
+            <span>Variance %</span>
+            <span style={{ textAlign: 'right' }}>
+              {variancePctText}
+            </span>
           </div>
+
           {targetIsImmaterial && (
-            <div style={{ marginTop: 7, color: '#fbbf24', fontSize: '0.6rem' }}>
-              Percentage is shown as N/M because the target is below {currency} 1,000. The underlying variance is unchanged.
+            <div style={{
+              marginTop: 7,
+              color: '#fbbf24',
+              fontSize: '0.6rem',
+            }}>
+              Percentage is shown as N/M because the target is below{' '}
+              {item?.currency || currency} 1,000.
             </div>
           )}
         </span>
@@ -168,7 +330,22 @@ const VarianceTooltip = ({ item, currency, children }) => {
   );
 };
 
-export default function ExpenseBreakdownCard({ data = [], loading = false, currency = 'AED', error, onRetry, menuItems, KebabMenu, ErrorBanner, Skeleton, filters }) {
+/* ---------------------------------------------
+   Main component
+--------------------------------------------- */
+
+export default function ExpenseBreakdownCard({
+  data = [],
+  loading = false,
+  currency = 'AED',
+  error,
+  onRetry,
+  menuItems,
+  KebabMenu,
+  ErrorBanner,
+  Skeleton,
+  filters,
+}) {
   const [hiddenSegments, setHiddenSegments] = useState(new Set());
   const [hoveredSegment, setHoveredSegment] = useState(null);
   const [budgetRows, setBudgetRows] = useState([]);
@@ -178,16 +355,18 @@ export default function ExpenseBreakdownCard({ data = [], loading = false, curre
   const toggleSegment = useCallback((name) => {
     setHiddenSegments(prev => {
       const next = new Set(prev);
+
       if (next.has(name)) next.delete(name);
       else next.add(name);
+
       return next;
     });
   }, []);
 
-  // Bind Budget Utilization Status to the existing P&L Statement service.
-  // IMPORTANT: do not call /api/pl/statement directly here. fetchPLStatement()
-  // already uses the application's apiCall() authentication/session handling
-  // and preserves the backend fields needed by this widget.
+  /* ---------------------------------------------
+     Budget API integration
+  --------------------------------------------- */
+
   useEffect(() => {
     let cancelled = false;
 
@@ -196,10 +375,6 @@ export default function ExpenseBreakdownCard({ data = [], loading = false, curre
       setBudgetError(null);
 
       try {
-        // The P&L Statement endpoint requires period_name. Reuse the
-        // selected period already supplied by the parent instead of making
-        // a new/direct API request. Support both filter naming conventions
-        // used by the existing page.
         const periodName =
           filters?.period_name ??
           filters?.periodName ??
@@ -227,10 +402,13 @@ export default function ExpenseBreakdownCard({ data = [], loading = false, curre
               : [];
 
         if (!cancelled) setBudgetRows(rows);
+
       } catch (err) {
         if (!cancelled) {
           setBudgetRows([]);
-          setBudgetError(err?.message || 'Unable to load budget utilization data');
+          setBudgetError(
+            err?.message || 'Unable to load budget utilization data'
+          );
         }
       } finally {
         if (!cancelled) setBudgetLoading(false);
@@ -251,6 +429,9 @@ export default function ExpenseBreakdownCard({ data = [], loading = false, curre
       .replace(/\s+/g, ' ');
   }, []);
 
+  /* ---------------------------------------------
+     Budget utilization calculations
+  --------------------------------------------- */
 
   const budgetUtilizationRows = useMemo(() => {
     const mappings = [
@@ -286,31 +467,37 @@ export default function ExpenseBreakdownCard({ data = [], loading = false, curre
       }) || null;
     };
 
-    const toNumberOrNull = (value) => {
-      if (value === null || value === undefined || value === '') {
-        return null;
-      }
-
-      const number = Number(value);
-      return Number.isFinite(number) ? number : null;
-    };
-
     return mappings.map(mapping => {
       const row = findRow(mapping.sources);
 
-      const actual = toNumberOrNull(
-        row?.current_ytd_aed ?? row?.current_ytd
+      // Selected-currency fields first, AED fallback second.
+      const actualField = getCurrencyAmount(
+        row,
+        'current_ytd',
+        currency
       );
 
-      const budget = toNumberOrNull(
-        row?.target_ytd_aed ?? row?.target_ytd
+      const budgetField = getCurrencyAmount(
+        row,
+        'target_ytd',
+        currency
       );
 
-      const variance = toNumberOrNull(
-        row?.variance_ytd_vs_target_aed
-      );
+      const amountCurrency =
+        actualField.source
+          ? actualField.currency
+          : budgetField.currency;
 
-      const variancePct = toNumberOrNull(
+      const actual = actualField.value;
+      const budget = budgetField.value;
+
+      // Preserve actual zero values.
+      const variance = actual !== null && budget !== null
+        ? budget - actual
+        : null;
+
+      // Use backend variance percentage when available.
+      const variancePct = getFirstValidValue(
         row?.variance_pct_ytd_vs_target
       );
 
@@ -327,110 +514,250 @@ export default function ExpenseBreakdownCard({ data = [], loading = false, curre
         variance,
         variancePct,
         utilizationPct,
+        currency: amountCurrency,
       };
     });
-  }, [budgetRows, normalizeLabel]);
+  }, [budgetRows, normalizeLabel, currency]);
 
-  const formatMoneyMillions = useCallback((value) => {
-    if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
-    return `${currency} ${(Number(value) / 1000000).toFixed(2)}M`;
+  /* ---------------------------------------------
+     Formatting
+  --------------------------------------------- */
+
+  const formatMoneyMillions = useCallback((value, itemCurrency = currency) => {
+    const number = toNumberOrNull(value);
+
+    if (number === null) return '—';
+
+    return `${itemCurrency} ${(number / 1000000).toFixed(2)}M`;
   }, [currency]);
 
   const formatPercent = useCallback((value) => {
-    if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
-    return `${Number(value).toFixed(2)}%`;
+    const number = toNumberOrNull(value);
+
+    if (number === null) return '—';
+
+    return `${number.toFixed(2)}%`;
   }, []);
 
   const formatVariancePercent = useCallback((item) => {
-    const target = item?.budget;
-    if (target !== null && target !== undefined && Number.isFinite(Number(target)) && Math.abs(Number(target)) < 1000) {
+    const target = toNumberOrNull(item?.budget);
+
+    if (target !== null && Math.abs(target) < 1000) {
       return 'N/M';
     }
-    return formatPercent(item?.variancePct === null || item?.variancePct === undefined ? null : Math.abs(item.variancePct));
+
+    const pct = toNumberOrNull(item?.variancePct);
+
+    return pct === null
+      ? '—'
+      : formatPercent(Math.abs(pct));
   }, [formatPercent]);
 
-  // Filter data and recalculate total and percentages for the visible segments
-  const visibleData = useMemo(() => {
-    const visible = data.filter(d => !hiddenSegments.has(d.name));
-    const total = visible.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+  /* ---------------------------------------------
+     Donut chart data
+  --------------------------------------------- */
 
-    return visible.map((item, index) => {
-      const amount = Number(item.amount) || 0;
-      const pct = total > 0 ? ((amount / total) * 100).toFixed(1) : 0;
+  const visibleData = useMemo(() => {
+    const validData = data.map((item, index) => ({
+      ...item,
+      amount: toNumberOrNull(item.amount),
+      fill: getColor(item.name, index),
+    }));
+
+    const visible = validData.filter(
+      item => !hiddenSegments.has(item.name)
+    );
+
+    // Only genuine numeric amounts contribute to the total.
+    const availableAmounts = visible
+      .map(item => item.amount)
+      .filter(value => value !== null);
+
+    const total = availableAmounts.reduce(
+      (sum, amount) => sum + amount,
+      0
+    );
+
+    return visible.map(item => {
+      const pct =
+        item.amount !== null && total > 0
+          ? (item.amount / total) * 100
+          : null;
+
       return {
         ...item,
-        amount,
-        calculatedPct: pct,
-        fill: getColor(item.name, index),
+        calculatedPct: pct === null ? null : pct.toFixed(1),
+        currency,
       };
     });
-  }, [data, hiddenSegments]);
+  }, [data, hiddenSegments, currency]);
 
   const visibleTotal = useMemo(() => {
-    return visibleData.reduce((sum, item) => sum + item.amount, 0);
+    const amounts = visibleData
+      .map(item => item.amount)
+      .filter(value => value !== null);
+
+    if (!amounts.length) return null;
+
+    return amounts.reduce((sum, value) => sum + value, 0);
   }, [visibleData]);
 
-  // Largest Driver must be based on the greatest PTD expense amount, not
-  // the first item returned by the backend (whose order is not guaranteed).
-  // Use visibleData so the highlight and percentage stay consistent when
-  // a user hides/shows donut segments from the legend.
   const largestDriver = useMemo(() => {
-    if (!visibleData.length) return null;
-    return visibleData.reduce((largest, item) => (
-      !largest || item.amount > largest.amount ? item : largest
+    const validItems = visibleData.filter(
+      item => item.amount !== null
+    );
+
+    if (!validItems.length) return null;
+
+    return validItems.reduce((largest, item) => (
+      !largest || item.amount > largest.amount
+        ? item
+        : largest
     ), null);
   }, [visibleData]);
 
-  // Determine activeIndex for hovered shape
   const activeIndex = useMemo(() => {
     if (!hoveredSegment) return -1;
-    return visibleData.findIndex(d => d.name === hoveredSegment);
+
+    return visibleData.findIndex(
+      item => item.name === hoveredSegment
+    );
   }, [hoveredSegment, visibleData]);
 
+  /* ---------------------------------------------
+     Render
+  --------------------------------------------- */
+
   return (
-    <div className="card" style={{ padding: '20px 22px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', height: '100%', minHeight: 460 }}>
+    <div
+      className="card"
+      style={{
+        padding: '20px 22px',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'space-between',
+        height: '100%',
+        minHeight: 460,
+      }}
+    >
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-        <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#0f172a', letterSpacing: '-0.01em' }}>Expense Breakdown (MTD)</div>
-        {KebabMenu && menuItems && <KebabMenu id="menu-expense" items={menuItems} />}
+
+      <div style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 12,
+      }}>
+        <div style={{
+          fontWeight: 700,
+          fontSize: '0.85rem',
+          color: '#0f172a',
+          letterSpacing: '-0.01em',
+        }}>
+          Expense Breakdown (MTD)
+        </div>
+
+        {KebabMenu && menuItems && (
+          <KebabMenu id="menu-expense" items={menuItems} />
+        )}
       </div>
 
       {/* Content */}
-      <div style={{ position: 'relative', flex: 1, display: 'flex', flexDirection: 'column' }}>
+
+      <div style={{
+        position: 'relative',
+        flex: 1,
+        display: 'flex',
+        flexDirection: 'column',
+      }}>
         {error ? (() => {
-          const errText = typeof error === 'string' ? error : (typeof error === 'object' && error !== null ? (error.message || error.msg || JSON.stringify(error)) : String(error));
-          return ErrorBanner ? <ErrorBanner message={errText} onRetry={onRetry} /> : <div style={{ color: 'red', fontSize: '0.8rem' }}>{errText}</div>;
+          const errText = typeof error === 'string'
+            ? error
+            : typeof error === 'object' && error !== null
+              ? error.message || error.msg || JSON.stringify(error)
+              : String(error);
+
+          return ErrorBanner
+            ? <ErrorBanner message={errText} onRetry={onRetry} />
+            : <div style={{ color: 'red', fontSize: '0.8rem' }}>{errText}</div>;
         })() : loading ? (
-          <div style={{ display: 'flex', gap: 20, alignItems: 'center', padding: '10px 0' }}>
+          <div style={{
+            display: 'flex',
+            gap: 20,
+            alignItems: 'center',
+            padding: '10px 0',
+          }}>
             {Skeleton && <Skeleton h={150} w={150} radius={999} />}
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {Skeleton && [...Array(6)].map((_, i) => <Skeleton key={i} h={12} />)}
+
+            <div style={{
+              flex: 1,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}>
+              {Skeleton && [...Array(6)].map((_, i) => (
+                <Skeleton key={i} h={12} />
+              ))}
             </div>
           </div>
         ) : (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 24, flexWrap: 'wrap', flex: 1 }}>
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 24,
+            flexWrap: 'wrap',
+            flex: 1,
+          }}>
+            {/* Donut Chart */}
 
-            {/* Donut Chart Area */}
-            <div style={{ position: 'relative', flex: '1 1 100%', height: 240, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-
-              {/* Absolutely Centered Label inside Donut Hole - Placed BEFORE ResponsiveContainer to render underneath tooltip */}
+            <div style={{
+              position: 'relative',
+              flex: '1 1 100%',
+              height: 240,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}>
               <div style={{
-                position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-                display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-                pointerEvents: 'none', zIndex: 1
+                position: 'absolute',
+                inset: 0,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                pointerEvents: 'none',
+                zIndex: 1,
               }}>
-                <div style={{ fontSize: '0.55rem', color: '#64748b', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 2 }}>
+                <div style={{
+                  fontSize: '0.55rem',
+                  color: '#64748b',
+                  fontWeight: 600,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.04em',
+                  marginBottom: 2,
+                }}>
                   Total Expenses
                 </div>
-                <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#0f172a', letterSpacing: '-0.02em' }}>
-                  {currency} {Number(visibleTotal).toLocaleString('en-US', { maximumFractionDigits: 0 })}
+
+                <div style={{
+                  fontSize: '0.75rem',
+                  fontWeight: 800,
+                  color: '#0f172a',
+                }}>
+                  {visibleTotal === null
+                    ? '—'
+                    : `${currency} ${visibleTotal.toLocaleString('en-US', {
+                      maximumFractionDigits: 0,
+                    })}`}
                 </div>
               </div>
 
               <ResponsiveContainer width="100%" height="100%" style={{ zIndex: 10 }}>
                 <PieChart>
                   <Pie
-                    data={visibleData}
+                    data={visibleData.filter(
+                      item => item.amount !== null && item.amount > 0
+                    )}
                     cx="50%"
                     cy="50%"
                     innerRadius={78}
@@ -444,21 +771,30 @@ export default function ExpenseBreakdownCard({ data = [], loading = false, curre
                     activeShape={renderActiveShape}
                     animationDuration={1000}
                     animationEasing="ease-out"
-                    onMouseEnter={(_, index) => setHoveredSegment(visibleData[index].name)}
+                    onMouseEnter={(_, index) => {
+                      const chartData = visibleData.filter(
+                        item => item.amount !== null && item.amount > 0
+                      );
+                      setHoveredSegment(chartData[index]?.name || null);
+                    }}
                     onMouseLeave={() => setHoveredSegment(null)}
                   >
-                    {visibleData.map((entry, index) => {
-                      const isDimmed = hoveredSegment && hoveredSegment !== entry.name;
-                      return (
+                    {visibleData
+                      .filter(item => item.amount !== null && item.amount > 0)
+                      .map((entry, index) => (
                         <Cell
                           key={`cell-${index}`}
                           fill={entry.fill}
-                          opacity={isDimmed ? 0.4 : 1}
+                          opacity={
+                            hoveredSegment && hoveredSegment !== entry.name
+                              ? 0.4
+                              : 1
+                          }
                           style={{ transition: 'opacity 0.25s ease' }}
                         />
-                      );
-                    })}
+                      ))}
                   </Pie>
+
                   <Tooltip
                     content={<GlassTooltip currency={currency} />}
                     cursor={false}
@@ -469,22 +805,30 @@ export default function ExpenseBreakdownCard({ data = [], loading = false, curre
                   />
                 </PieChart>
               </ResponsiveContainer>
-
             </div>
 
-            {/* Interactive Vertical Legend */}
-            <div style={{ flex: '1 1 100%', display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'visible' }}>
+            {/* Interactive Legend */}
+
+            <div style={{
+              flex: '1 1 100%',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+              overflowY: 'visible',
+            }}>
               {data.map((item, index) => {
                 const isHidden = hiddenSegments.has(item.name);
                 const isHovered = hoveredSegment === item.name;
-                const fill = getColor(item.name, index);
 
-                // If it's hidden, we show 0%. If visible, we find its calculated pct.
-                let displayPct = '0.0';
-                if (!isHidden) {
-                  const vItem = visibleData.find(v => v.name === item.name);
-                  if (vItem) displayPct = vItem.calculatedPct;
-                }
+                const vItem = visibleData.find(
+                  value => value.name === item.name
+                );
+
+                const displayPct = isHidden
+                  ? '0.0'
+                  : vItem?.calculatedPct ?? '—';
+
+                const fill = getColor(item.name, index);
 
                 return (
                   <div
@@ -493,35 +837,47 @@ export default function ExpenseBreakdownCard({ data = [], loading = false, curre
                     onMouseEnter={() => setHoveredSegment(item.name)}
                     onMouseLeave={() => setHoveredSegment(null)}
                     style={{
-                      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                      cursor: 'pointer', padding: '4px 6px', borderRadius: 6,
-                      background: isHovered ? 'rgba(241, 245, 249, 0.6)' : 'transparent',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      cursor: 'pointer',
+                      padding: '4px 6px',
+                      borderRadius: 6,
+                      background: isHovered
+                        ? 'rgba(241, 245, 249, 0.6)'
+                        : 'transparent',
                       opacity: isHidden ? 0.38 : 1,
-                      transition: 'all 0.2s ease'
+                      transition: 'all 0.2s ease',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}>
                       <span style={{
-                        width: 10, height: 10, borderRadius: 3,
+                        width: 10,
+                        height: 10,
+                        borderRadius: 3,
                         background: isHidden ? '#cbd5e1' : fill,
                         flexShrink: 0,
-                        transition: 'background 0.2s ease',
-                        boxShadow: isHovered && !isHidden ? `0 2px 6px ${fill}66` : 'none'
                       }} />
+
                       <span style={{
-                        fontSize: '0.68rem', color: isHidden ? '#94a3b8' : '#334155',
+                        fontSize: '0.68rem',
+                        color: isHidden ? '#94a3b8' : '#334155',
                         fontWeight: isHovered ? 700 : 600,
                         textDecoration: isHidden ? 'line-through' : 'none',
-                        transition: 'all 0.2s ease'
                       }}>
                         {item.name}
                       </span>
                     </div>
+
                     <span style={{
-                      fontSize: '0.7rem', fontWeight: 800,
+                      fontSize: '0.7rem',
+                      fontWeight: 800,
                       color: isHidden ? '#94a3b8' : '#0f172a',
                       fontVariantNumeric: 'tabular-nums',
-                      transition: 'color 0.2s ease'
                     }}>
                       {displayPct}%
                     </span>
@@ -529,12 +885,12 @@ export default function ExpenseBreakdownCard({ data = [], loading = false, curre
                 );
               })}
             </div>
-
           </div>
         )}
       </div>
 
-      {/* ── Key Expense Highlights (Fills empty space) ── */}
+      {/* Key Expense Highlights */}
+
       {!loading && !error && data.length > 0 && (
         <div style={{
           marginTop: 24,
@@ -542,39 +898,112 @@ export default function ExpenseBreakdownCard({ data = [], loading = false, curre
           gridTemplateColumns: 'repeat(2, 1fr)',
           gap: 12,
         }}>
-          <div style={{ background: '#f8fafc', borderRadius: 12, padding: '12px 14px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-            <span style={{ fontSize: '0.65rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 4 }}>Largest Driver</span>
-            <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#0f172a' }}>{largestDriver?.name || '—'}</span>
-            <span style={{ fontSize: '0.65rem', fontWeight: 600, color: '#6366f1', marginTop: 2 }}>{largestDriver?.calculatedPct ?? '0.0'}% of Total</span>
+          <div style={{
+            background: '#f8fafc',
+            borderRadius: 12,
+            padding: '12px 14px',
+            border: '1px solid #e2e8f0',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'center',
+          }}>
+            <span style={{
+              fontSize: '0.65rem',
+              fontWeight: 700,
+              color: '#64748b',
+              textTransform: 'uppercase',
+              marginBottom: 4,
+            }}>
+              Largest Driver
+            </span>
+
+            <span style={{
+              fontSize: '0.85rem',
+              fontWeight: 800,
+              color: '#0f172a',
+            }}>
+              {largestDriver?.name || '—'}
+            </span>
+
+            <span style={{
+              fontSize: '0.65rem',
+              fontWeight: 600,
+              color: '#6366f1',
+              marginTop: 2,
+            }}>
+              {largestDriver?.calculatedPct ?? '—'}% of Total
+            </span>
           </div>
 
-          <div style={{ background: '#f8fafc', borderRadius: 12, padding: '12px 14px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-            <span style={{ fontSize: '0.65rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 4 }}>Budget Status</span>
+          {/* Budget Status */}
+
+          <div style={{
+            background: '#f8fafc',
+            borderRadius: 12,
+            padding: '12px 14px',
+            border: '1px solid #e2e8f0',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'center',
+          }}>
+            <span style={{
+              fontSize: '0.65rem',
+              fontWeight: 700,
+              color: '#64748b',
+              textTransform: 'uppercase',
+              marginBottom: 4,
+            }}>
+              Budget Status
+            </span>
+
             {(() => {
-              // For expense rows, the backend variance is Target - Actual.
-              // Therefore: positive variance = under budget, negative variance = over budget.
-              const overBudgetItems = budgetUtilizationRows.filter(item => item.variancePct !== null && item.variancePct < 0);
-              const underBudgetItems = budgetUtilizationRows.filter(item => item.variancePct !== null && item.variancePct > 0);
-              const neutralItems = budgetUtilizationRows.filter(item => item.variancePct !== null && item.variancePct === 0);
+              const overBudgetItems = budgetUtilizationRows.filter(
+                item => item.variancePct !== null && item.variancePct < 0
+              );
+
+              const underBudgetItems = budgetUtilizationRows.filter(
+                item => item.variancePct !== null && item.variancePct > 0
+              );
+
+              const neutralItems = budgetUtilizationRows.filter(
+                item => item.variancePct !== null && item.variancePct === 0
+              );
+
+              const renderItems = (items) => (
+                <span style={{
+                  fontSize: '0.65rem',
+                  fontWeight: 600,
+                  color: '#64748b',
+                  marginTop: 2,
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: 4,
+                }}>
+                  {items.map((item, index) => (
+                    <React.Fragment key={item.label}>
+                      {index > 0 && ', '}
+
+                      <VarianceTooltip item={item} currency={currency}>
+                        <span style={{ cursor: 'help' }}>
+                          {item.label} ({formatVariancePercent(item)})
+                        </span>
+                      </VarianceTooltip>
+                    </React.Fragment>
+                  ))}
+                </span>
+              );
 
               if (overBudgetItems.length > 0) {
                 return (
                   <>
-                    <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#ef4444' }}>
+                    <span style={{
+                      fontSize: '0.85rem',
+                      fontWeight: 800,
+                      color: '#ef4444',
+                    }}>
                       {overBudgetItems.length} {overBudgetItems.length === 1 ? 'Category' : 'Categories'} Over
                     </span>
-                    <span style={{ fontSize: '0.65rem', fontWeight: 600, color: '#64748b', marginTop: 2, display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                      {overBudgetItems.map((item, index) => (
-                        <React.Fragment key={item.label}>
-                          {index > 0 && ', '}
-                          <VarianceTooltip item={item} currency={currency}>
-                            <span style={{ cursor: 'help' }}>
-                              {item.label} ({formatVariancePercent(item)})
-                            </span>
-                          </VarianceTooltip>
-                        </React.Fragment>
-                      ))}
-                    </span>
+                    {renderItems(overBudgetItems)}
                   </>
                 );
               }
@@ -582,21 +1011,14 @@ export default function ExpenseBreakdownCard({ data = [], loading = false, curre
               if (underBudgetItems.length > 0) {
                 return (
                   <>
-                    <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#059669' }}>
+                    <span style={{
+                      fontSize: '0.85rem',
+                      fontWeight: 800,
+                      color: '#059669',
+                    }}>
                       {underBudgetItems.length} {underBudgetItems.length === 1 ? 'Category' : 'Categories'} Under
                     </span>
-                    <span style={{ fontSize: '0.65rem', fontWeight: 600, color: '#64748b', marginTop: 2, display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                      {underBudgetItems.map((item, index) => (
-                        <React.Fragment key={item.label}>
-                          {index > 0 && ', '}
-                          <VarianceTooltip item={item} currency={currency}>
-                            <span style={{ cursor: 'help' }}>
-                              {item.label} ({formatVariancePercent(item)})
-                            </span>
-                          </VarianceTooltip>
-                        </React.Fragment>
-                      ))}
-                    </span>
+                    {renderItems(underBudgetItems)}
                   </>
                 );
               }
@@ -604,18 +1026,34 @@ export default function ExpenseBreakdownCard({ data = [], loading = false, curre
               if (neutralItems.length > 0) {
                 return (
                   <>
-                    <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#64748b' }}>On Budget</span>
-                    <span style={{ fontSize: '0.65rem', fontWeight: 600, color: '#64748b', marginTop: 2 }}>
-                      {neutralItems.map(item => item.label).join(', ')}
+                    <span style={{
+                      fontSize: '0.85rem',
+                      fontWeight: 800,
+                      color: '#64748b',
+                    }}>
+                      On Budget
                     </span>
+                    {renderItems(neutralItems)}
                   </>
                 );
               }
 
               return (
                 <>
-                  <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#64748b' }}>—</span>
-                  <span style={{ fontSize: '0.65rem', fontWeight: 600, color: '#64748b', marginTop: 2 }}>Budget status unavailable</span>
+                  <span style={{
+                    fontSize: '0.85rem',
+                    fontWeight: 800,
+                    color: '#64748b',
+                  }}>
+                    —
+                  </span>
+                  <span style={{
+                    fontSize: '0.65rem',
+                    color: '#64748b',
+                    marginTop: 2,
+                  }}>
+                    Budget status unavailable
+                  </span>
                 </>
               );
             })()}
@@ -623,56 +1061,150 @@ export default function ExpenseBreakdownCard({ data = [], loading = false, curre
         </div>
       )}
 
-      {/* Tier 2: Budget Utilization Status */}
-      {!loading && !error && (
-        <div style={{ marginTop: 'auto', paddingTop: 20 }}>
-          <div style={{ height: 1, background: '#f1f5f9', marginBottom: 20 }} />
+      {/* Budget Utilization Status */}
 
-          <div style={{ fontWeight: 700, fontSize: '0.75rem', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 14 }}>
+      {!loading && !error && (
+        <div style={{
+          marginTop: 'auto',
+          paddingTop: 20,
+        }}>
+          <div style={{
+            height: 1,
+            background: '#f1f5f9',
+            marginBottom: 20,
+          }} />
+
+          <div style={{
+            fontWeight: 700,
+            fontSize: '0.75rem',
+            color: '#64748b',
+            textTransform: 'uppercase',
+            letterSpacing: '0.04em',
+            marginBottom: 14,
+          }}>
             Budget Utilization Status
           </div>
 
           {budgetError && !budgetLoading ? (
-            <div style={{ fontSize: '0.68rem', color: '#b91c1c', padding: '8px 10px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8 }}>
+            <div style={{
+              fontSize: '0.68rem',
+              color: '#b91c1c',
+              padding: '8px 10px',
+              background: '#fef2f2',
+              border: '1px solid #fecaca',
+              borderRadius: 8,
+            }}>
               {budgetError}
             </div>
           ) : budgetLoading ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 16,
+            }}>
               {[...Array(3)].map((_, index) => (
                 <div key={index}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                    <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#334155' }}>Loading...</span>
-                    <span style={{ fontSize: '0.65rem', color: '#94a3b8' }}>— / —</span>
+                  <div style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    marginBottom: 6,
+                  }}>
+                    <span style={{
+                      fontSize: '0.7rem',
+                      fontWeight: 700,
+                      color: '#334155',
+                    }}>
+                      Loading...
+                    </span>
+                    <span style={{
+                      fontSize: '0.65rem',
+                      color: '#94a3b8',
+                    }}>
+                      — / —
+                    </span>
                   </div>
-                  <div style={{ height: 6, borderRadius: 3, background: '#f1f5f9', overflow: 'hidden' }} />
+
+                  <div style={{
+                    height: 6,
+                    borderRadius: 3,
+                    background: '#f1f5f9',
+                  }} />
                 </div>
               ))}
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              {budgetUtilizationRows.map((item) => {
-                // Expense variance from the P&L API is Target - Actual:
-                // positive = under budget, negative = over budget.
-                const isOverBudget = item.variancePct !== null && item.variancePct < 0;
-                const isUnderBudget = item.variancePct !== null && item.variancePct > 0;
-                const isOnBudget = item.variancePct !== null && item.variancePct === 0;
-                const statusColor = isOverBudget ? '#ef4444' : isUnderBudget ? '#059669' : '#64748b';
-                const statusBackground = isOverBudget ? '#fef2f2' : isUnderBudget ? '#ecfdf5' : '#f8fafc';
-                // Keep the original category colors for the utilization bars.
-                // Budget status color is handled separately above.
-                const utilizationBarColor = RAW_COLORS[item.label] || '#94a3b8';
-                const utilizationWidth = item.utilizationPct === null
-                  ? 0
-                  : Math.min(Math.max(item.utilizationPct, 0), 100);
+            <div style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 16,
+            }}>
+              {budgetUtilizationRows.map(item => {
+                const isOverBudget =
+                  item.variancePct !== null && item.variancePct < 0;
+
+                const isUnderBudget =
+                  item.variancePct !== null && item.variancePct > 0;
+
+                const isOnBudget =
+                  item.variancePct !== null && item.variancePct === 0;
+
+                const statusColor = isOverBudget
+                  ? '#ef4444'
+                  : isUnderBudget
+                    ? '#059669'
+                    : '#64748b';
+
+                const statusBackground = isOverBudget
+                  ? '#fef2f2'
+                  : isUnderBudget
+                    ? '#ecfdf5'
+                    : '#f8fafc';
+
+                const utilizationBarColor =
+                  RAW_COLORS[item.label] || '#94a3b8';
+
+                const utilizationWidth =
+                  item.utilizationPct === null
+                    ? 0
+                    : Math.min(
+                      Math.max(item.utilizationPct, 0),
+                      100
+                    );
 
                 return (
                   <div key={item.label}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                      <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#334155' }}>{item.label}</span>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                        <span style={{ fontSize: '0.65rem', fontWeight: 600, color: '#64748b' }}>
-                          {formatMoneyMillions(item.actual)} / {formatMoneyMillions(item.budget)} Budgeted
+                    <div style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginBottom: 6,
+                    }}>
+                      <span style={{
+                        fontSize: '0.7rem',
+                        fontWeight: 700,
+                        color: '#334155',
+                      }}>
+                        {item.label}
+                      </span>
+
+                      <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                        justifyContent: 'flex-end',
+                      }}>
+                        <span style={{
+                          fontSize: '0.65rem',
+                          fontWeight: 600,
+                          color: '#64748b',
+                        }}>
+                          {formatMoneyMillions(item.actual, item.currency)}
+                          {' / '}
+                          {formatMoneyMillions(item.budget, item.currency)}
+                          {' Budgeted'}
                         </span>
+
                         {item.variance !== null && item.variancePct !== null && (
                           <VarianceTooltip item={item} currency={currency}>
                             <span style={{
@@ -696,7 +1228,13 @@ export default function ExpenseBreakdownCard({ data = [], loading = false, curre
                         )}
                       </div>
                     </div>
-                    <div style={{ height: 6, borderRadius: 3, background: '#f1f5f9', overflow: 'hidden' }}>
+
+                    <div style={{
+                      height: 6,
+                      borderRadius: 3,
+                      background: '#f1f5f9',
+                      overflow: 'hidden',
+                    }}>
                       <div style={{
                         height: '100%',
                         width: `${utilizationWidth}%`,
@@ -705,9 +1243,24 @@ export default function ExpenseBreakdownCard({ data = [], loading = false, curre
                         transition: 'width 1.2s ease-out',
                       }} />
                     </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
-                      <span style={{ fontSize: '0.58rem', color: '#94a3b8' }}>Utilization</span>
-                      <span style={{ fontSize: '0.6rem', fontWeight: 700, color: statusColor }}>
+
+                    <div style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      marginTop: 4,
+                    }}>
+                      <span style={{
+                        fontSize: '0.58rem',
+                        color: '#94a3b8',
+                      }}>
+                        Utilization
+                      </span>
+
+                      <span style={{
+                        fontSize: '0.6rem',
+                        fontWeight: 700,
+                        color: statusColor,
+                      }}>
                         {formatPercent(item.utilizationPct)}
                       </span>
                     </div>
@@ -721,4 +1274,3 @@ export default function ExpenseBreakdownCard({ data = [], loading = false, curre
     </div>
   );
 }
-

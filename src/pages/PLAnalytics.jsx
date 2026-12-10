@@ -2084,11 +2084,46 @@ function ComparisonViewAll({ data, currency, periodLabel, compareLabel }) {
 }
 
 /* Expense Breakdown View All Table */
+
+/* Expense Breakdown View All Table */
 function ExpenseViewAll({ data, totalExpenses, currency }) {
     const items = data?.items || [];
-    if (!items.length) return <div style={{ padding: 32, textAlign: 'center', color: C.muted, fontSize: '0.8rem' }}>No data available</div>;
+
+    if (!items.length) {
+        return (
+            <div style={{
+                padding: 32,
+                textAlign: 'center',
+                color: C.muted,
+                fontSize: '0.8rem'
+            }}>
+                No data available
+            </div>
+        );
+    }
+
+    // Calculate Total Expenses percentage from the actual item percentages.
+    // A missing or invalid percentage must not be treated as zero.
+    const hasCompletePercentages = items.every((item) => {
+        const value = item?.pct;
+
+        return (
+            value !== null &&
+            value !== undefined &&
+            value !== '' &&
+            Number.isFinite(Number(value))
+        );
+    });
+
+    const totalPercentage = hasCompletePercentages
+        ? items.reduce((sum, item) => sum + Number(item.pct), 0)
+        : null;
+
     return (
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <table style={{
+            width: '100%',
+            borderCollapse: 'collapse'
+        }}>
             <thead>
                 <tr>
                     <th style={MTH_L}>Expense Category</th>
@@ -2097,45 +2132,156 @@ function ExpenseViewAll({ data, totalExpenses, currency }) {
                     <th style={MTH}>of Total Expenses</th>
                 </tr>
             </thead>
+
             <tbody>
-                {items.map((item, i) => (
-                    <tr key={i}
-                        onMouseEnter={e => e.currentTarget.style.background = '#f8faff'}
-                        onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                    >
-                        <td style={MTD_L}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                                <span style={{ width: 10, height: 10, borderRadius: 2, background: EXPENSE_COLORS[i % EXPENSE_COLORS.length], display: 'inline-block', flexShrink: 0 }} />
-                                {item.name}
-                            </div>
-                        </td>
-                        <td style={{ ...MTD, fontWeight: 600, color: Number(item.amount) < 0 ? C.rose : '#334155' }}>{fmtViewAllNum(item.amount)}</td>
-                        <td style={{ ...MTD, fontWeight: 700, color: EXPENSE_COLORS[i % EXPENSE_COLORS.length] }}>
-                            {item.pct != null ? `${Number(item.pct).toFixed(0)}%` : '—'}
-                        </td>
-                        <td style={MTD}>
-                            {totalExpenses ? (
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                    <div style={{ flex: 1, height: 6, background: '#f1f5f9', borderRadius: 3, overflow: 'hidden', maxWidth: 100 }}>
-                                        <div style={{ width: `${item.pct || 0}%`, height: '100%', background: EXPENSE_COLORS[i % EXPENSE_COLORS.length], borderRadius: 3 }} />
-                                    </div>
-                                    <span style={{ fontSize: '0.7rem', color: C.slate }}>{item.pct?.toFixed(0)}%</span>
+                {items.map((item, i) => {
+                    const itemPercentage =
+                        item?.pct !== null &&
+                            item?.pct !== undefined &&
+                            item?.pct !== '' &&
+                            Number.isFinite(Number(item.pct))
+                            ? Number(item.pct)
+                            : null;
+
+                    return (
+                        <tr
+                            key={i}
+                            onMouseEnter={e =>
+                                e.currentTarget.style.background = '#f8faff'
+                            }
+                            onMouseLeave={e =>
+                                e.currentTarget.style.background = 'transparent'
+                            }
+                        >
+                            <td style={MTD_L}>
+                                <div style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 4
+                                }}>
+                                    <span style={{
+                                        width: 10,
+                                        height: 10,
+                                        borderRadius: 2,
+                                        background: EXPENSE_COLORS[
+                                            i % EXPENSE_COLORS.length
+                                        ],
+                                        display: 'inline-block',
+                                        flexShrink: 0
+                                    }} />
+                                    {item.name}
                                 </div>
-                            ) : '—'}
-                        </td>
-                    </tr>
-                ))}
+                            </td>
+
+                            <td style={{
+                                ...MTD,
+                                fontWeight: 600,
+                                color: Number(item.amount) < 0
+                                    ? C.rose
+                                    : '#334155'
+                            }}>
+                                {fmtViewAllNum(item.amount)}
+                            </td>
+
+                            <td style={{
+                                ...MTD,
+                                fontWeight: 700,
+                                color: EXPENSE_COLORS[
+                                    i % EXPENSE_COLORS.length
+                                ]
+                            }}>
+                                {itemPercentage !== null
+                                    ? `${itemPercentage.toFixed(2)}%`
+                                    : '—'}
+                            </td>
+
+                            <td style={MTD}>
+                                {totalExpenses !== null &&
+                                    totalExpenses !== undefined &&
+                                    totalExpenses !== '' &&
+                                    Number.isFinite(Number(totalExpenses)) &&
+                                    Number(totalExpenses) !== 0 &&
+                                    itemPercentage !== null ? (
+                                    <div style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: 6
+                                    }}>
+                                        <div style={{
+                                            flex: 1,
+                                            height: 6,
+                                            background: '#f1f5f9',
+                                            borderRadius: 3,
+                                            overflow: 'hidden',
+                                            maxWidth: 100
+                                        }}>
+                                            <div style={{
+                                                width: `${Math.max(
+                                                    0,
+                                                    Math.min(100, itemPercentage)
+                                                )}%`,
+                                                height: '100%',
+                                                background: EXPENSE_COLORS[
+                                                    i % EXPENSE_COLORS.length
+                                                ],
+                                                borderRadius: 3
+                                            }} />
+                                        </div>
+
+                                        <span style={{
+                                            fontSize: '0.7rem',
+                                            color: C.slate
+                                        }}>
+                                            {itemPercentage.toFixed(2)}%
+                                        </span>
+                                    </div>
+                                ) : '—'}
+                            </td>
+                        </tr>
+                    );
+                })}
+
                 {/* Total row */}
-                <tr style={{ background: '#f8fafc', fontWeight: 700 }}>
-                    <td style={{ ...MTD_L, fontWeight: 800, color: C.navy }}>Total Expenses</td>
-                    <td style={{ ...MTD, fontWeight: 800, color: Number(totalExpenses) < 0 ? C.rose : C.navy }}>{fmtViewAllNum(totalExpenses)}</td>
-                    <td style={{ ...MTD, fontWeight: 800, color: C.navy }}>100.00%</td>
+                <tr style={{
+                    background: '#f8fafc',
+                    fontWeight: 700
+                }}>
+                    <td style={{
+                        ...MTD_L,
+                        fontWeight: 800,
+                        color: C.navy
+                    }}>
+                        Total Expenses
+                    </td>
+
+                    <td style={{
+                        ...MTD,
+                        fontWeight: 800,
+                        color: Number(totalExpenses) < 0
+                            ? C.rose
+                            : C.navy
+                    }}>
+                        {fmtViewAllNum(totalExpenses)}
+                    </td>
+
+                    {/* Dynamically calculated total percentage */}
+                    <td style={{
+                        ...MTD,
+                        fontWeight: 800,
+                        color: C.navy
+                    }}>
+                        {totalPercentage !== null
+                            ? `${totalPercentage.toFixed(2)}%`
+                            : '—'}
+                    </td>
+
                     <td style={MTD}>—</td>
                 </tr>
             </tbody>
         </table>
     );
 }
+
 
 /* KPI Summary View All Table */
 function KPISummaryViewAll({ summary, currency, periodName, comparePeriodName }) {
