@@ -2002,6 +2002,28 @@ export default function OpexCompositionChart({
         );
 
 
+    const ytdTotalPercentage = (() => {
+        if (
+            ytdTotal === null ||
+            ytdTotal === undefined ||
+            Number.isNaN(Number(ytdTotal)) ||
+            Number(ytdTotal) === 0 ||
+            !ytdCompositionData.length
+        ) {
+            return null;
+        }
+
+        const totalDisplayedValue = ytdCompositionData.reduce((sum, item) => {
+            const numericValue = Number(item?.value);
+            return Number.isNaN(numericValue) ? sum : sum + numericValue;
+        }, 0);
+
+        return Number(
+            ((totalDisplayedValue / Number(ytdTotal)) * 100).toFixed(2)
+        );
+    })();
+
+
     const filterContext = {
         ...activeFilters,
 
@@ -2912,10 +2934,10 @@ export default function OpexCompositionChart({
                                 textAlign: "right",
                             }}
                         >
-                            {ytdTotal === null ||
-                            ytdTotal === undefined
+                            {ytdTotalPercentage === null ||
+                            ytdTotalPercentage === undefined
                                 ? "—"
-                                : "(100%)"}
+                                : `(${ytdTotalPercentage}%)`}
                         </span>
                     </div>
 

@@ -1227,33 +1227,33 @@ export default function ExpenseCategoryDrillDownModal({
 
         rows.forEach((row) => {
             const rowActualPTD = getValue(row, [
-                "actual_ptd_aed",
                 "actual_ptd",
+                "actual_ptd_aed",
             ]);
 
             const rowTargetPTD = getValue(row, [
-                "target_ptd_aed",
                 "target_ptd",
+                "target_ptd_aed",
             ]);
 
             const rowVariancePTD = getValue(row, [
-                "variance_ptd_aed",
                 "variance_ptd",
+                "variance_ptd_aed",
             ]);
 
             const rowActualYTD = getValue(row, [
-                "actual_ytd_aed",
                 "actual_ytd",
+                "actual_ytd_aed",
             ]);
 
             const rowTargetYTD = getValue(row, [
-                "target_ytd_aed",
                 "target_ytd",
+                "target_ytd_aed",
             ]);
 
             const rowVarianceYTD = getValue(row, [
-                "variance_ytd_aed",
                 "variance_ytd",
+                "variance_ytd_aed",
             ]);
 
             if (hasValue(rowActualPTD)) {
@@ -1462,20 +1462,22 @@ export default function ExpenseCategoryDrillDownModal({
 
                 exportRows.push({
                     "Expense Category": category || "—",
+                    "Natural Account": "",
+                    "Account Name": "",
                     [`Actual MTD (${currency})`]:
                         getValue(row, [
-                            "actual_ptd_aed",
                             "actual_ptd",
+                            "actual_ptd_aed",
                         ]) ?? "",
                     [`Target MTD (${currency})`]:
                         getValue(row, [
-                            "target_ptd_aed",
                             "target_ptd",
+                            "target_ptd_aed",
                         ]) ?? "",
                     [`Variance MTD (${currency})`]:
                         getValue(row, [
-                            "variance_ptd_aed",
                             "variance_ptd",
+                            "variance_ptd_aed",
                         ]) ?? "",
                     "Variance MTD %":
                         getValue(row, [
@@ -1483,18 +1485,18 @@ export default function ExpenseCategoryDrillDownModal({
                         ]) ?? "",
                     [`Actual YTD (${currency})`]:
                         getValue(row, [
-                            "actual_ytd_aed",
                             "actual_ytd",
+                            "actual_ytd_aed",
                         ]) ?? "",
                     [`Target YTD (${currency})`]:
                         getValue(row, [
-                            "target_ytd_aed",
                             "target_ytd",
+                            "target_ytd_aed",
                         ]) ?? "",
                     [`Variance YTD (${currency})`]:
                         getValue(row, [
-                            "variance_ytd_aed",
                             "variance_ytd",
+                            "variance_ytd_aed",
                         ]) ?? "",
                     "Variance YTD %":
                         getValue(row, [
@@ -1514,7 +1516,7 @@ export default function ExpenseCategoryDrillDownModal({
                         "Account Name":
                             account.account_name || "—",
                         [`Actual MTD (${currency})`]:
-                            getValue(account, ["actual_ptd_aed", "actual_ptd"]) ?? "",
+                            getValue(account, ["actual_ptd", "actual_ptd_aed"]) ?? "",
                         [`Target MTD (${currency})`]:
                             getValue(account, ["target_ptd", "target_ptd_aed"]) ?? "",
                         [`Variance MTD (${currency})`]:
@@ -1522,7 +1524,7 @@ export default function ExpenseCategoryDrillDownModal({
                         "Variance MTD %":
                             getValue(account, ["variance_ptd_pct"]) ?? "",
                         [`Actual YTD (${currency})`]:
-                            getValue(account, ["actual_ytd_aed", "actual_ytd"]) ?? "",
+                            getValue(account, ["actual_ytd", "actual_ytd_aed"]) ?? "",
                         [`Target YTD (${currency})`]:
                             getValue(account, ["target_ytd", "target_ytd_aed"]) ?? "",
                         [`Variance YTD (${currency})`]:
@@ -1533,9 +1535,43 @@ export default function ExpenseCategoryDrillDownModal({
                 });
             });
 
-            const headers = Object.keys(
-                exportRows[0] || {}
-            );
+            if (rows.length > 0) {
+                exportRows.push({
+                    "Expense Category": "Total",
+                    "Natural Account": "",
+                    "Account Name": "",
+                    [`Actual MTD (${currency})`]: totals.actualPTD ?? "",
+                    [`Target MTD (${currency})`]: totals.targetPTD ?? "",
+                    [`Variance MTD (${currency})`]: totals.variancePTD ?? "",
+                    "Variance MTD %":
+                        totalVariancePTDPercent !== null &&
+                        totalVariancePTDPercent !== undefined
+                            ? Number(totalVariancePTDPercent.toFixed(2))
+                            : "",
+                    [`Actual YTD (${currency})`]: totals.actualYTD ?? "",
+                    [`Target YTD (${currency})`]: totals.targetYTD ?? "",
+                    [`Variance YTD (${currency})`]: totals.varianceYTD ?? "",
+                    "Variance YTD %":
+                        totalVarianceYTDPercent !== null &&
+                        totalVarianceYTDPercent !== undefined
+                            ? Number(totalVarianceYTDPercent.toFixed(2))
+                            : "",
+                });
+            }
+
+            const headers = [
+                "Expense Category",
+                "Natural Account",
+                "Account Name",
+                `Actual MTD (${currency})`,
+                `Target MTD (${currency})`,
+                `Variance MTD (${currency})`,
+                "Variance MTD %",
+                `Actual YTD (${currency})`,
+                `Target YTD (${currency})`,
+                `Variance YTD (${currency})`,
+                "Variance YTD %",
+            ];
 
             const csvRows = [
                 headers.join(","),
@@ -1961,11 +1997,11 @@ export default function ExpenseCategoryDrillDownModal({
                                 }}
                             >
                                 Detailed MTD and YTD expense
-                                category analysis   <span style={{ fontWeight: 900 }}>Amounts in {displayUnit === "AED_MILLIONS" ? "AED Millions" : "AED"}</span>
+                                category analysis   <span style={{ fontWeight: 900 }}>Amounts in {displayUnit === "AED_MILLIONS" ? `${currency} Millions` : currency}</span>
                             </div>
                         </div>
 
-                        {/* AED / AED MILLIONS display toggle moved to modal header */}
+                        {/* Currency / Millions display toggle moved to modal header */}
                         <div
                             style={{
                                 display: "inline-flex",
@@ -1981,8 +2017,8 @@ export default function ExpenseCategoryDrillDownModal({
                                 flexShrink: 0,
                             }}
                         >
-                            <button type="button" onClick={() => setDisplayUnit("AED")} style={{ height: "30px", padding: "0 12px", border: "none", borderRadius: "7px", background: displayUnit === "AED" ? "#2563eb" : "transparent", color: displayUnit === "AED" ? "#ffffff" : "#64748b", fontSize: "12px", fontWeight: displayUnit === "AED" ? 700 : 600, cursor: "pointer", boxShadow: displayUnit === "AED" ? "0 2px 6px rgba(37, 99, 235, 0.28)" : "none", outline: "none", transition: "all 160ms ease" }}>AED</button>
-                            <button type="button" onClick={() => setDisplayUnit("AED_MILLIONS")} style={{ height: "30px", padding: "0 12px", border: "none", borderRadius: "7px", background: displayUnit === "AED_MILLIONS" ? "#2563eb" : "transparent", color: displayUnit === "AED_MILLIONS" ? "#ffffff" : "#64748b", fontSize: "12px", fontWeight: displayUnit === "AED_MILLIONS" ? 700 : 600, cursor: "pointer", boxShadow: displayUnit === "AED_MILLIONS" ? "0 2px 6px rgba(37, 99, 235, 0.28)" : "none", outline: "none", transition: "all 160ms ease" }}>AED Millions</button>
+                            <button type="button" onClick={() => setDisplayUnit("AED")} style={{ height: "30px", padding: "0 12px", border: "none", borderRadius: "7px", background: displayUnit === "AED" ? "#2563eb" : "transparent", color: displayUnit === "AED" ? "#ffffff" : "#64748b", fontSize: "12px", fontWeight: displayUnit === "AED" ? 700 : 600, cursor: "pointer", boxShadow: displayUnit === "AED" ? "0 2px 6px rgba(37, 99, 235, 0.28)" : "none", outline: "none", transition: "all 160ms ease" }}>{currency}</button>
+                            <button type="button" onClick={() => setDisplayUnit("AED_MILLIONS")} style={{ height: "30px", padding: "0 12px", border: "none", borderRadius: "7px", background: displayUnit === "AED_MILLIONS" ? "#2563eb" : "transparent", color: displayUnit === "AED_MILLIONS" ? "#ffffff" : "#64748b", fontSize: "12px", fontWeight: displayUnit === "AED_MILLIONS" ? 700 : 600, cursor: "pointer", boxShadow: displayUnit === "AED_MILLIONS" ? "0 2px 6px rgba(37, 99, 235, 0.28)" : "none", outline: "none", transition: "all 160ms ease" }}>{currency} Millions</button>
                         </div>
 
                         {/* Maximize / Restore and Close stay on the same row */}
@@ -2554,8 +2590,8 @@ export default function ExpenseCategoryDrillDownModal({
                                                         getValue(
                                                             row,
                                                             [
-                                                                "actual_ptd_aed",
                                                                 "actual_ptd",
+                                                                "actual_ptd_aed",
                                                             ]
                                                         );
 
@@ -2563,8 +2599,8 @@ export default function ExpenseCategoryDrillDownModal({
                                                         getValue(
                                                             row,
                                                             [
-                                                                "target_ptd_aed",
                                                                 "target_ptd",
+                                                                "target_ptd_aed",
                                                             ]
                                                         );
 
@@ -2572,8 +2608,8 @@ export default function ExpenseCategoryDrillDownModal({
                                                         getValue(
                                                             row,
                                                             [
-                                                                "variance_ptd_aed",
                                                                 "variance_ptd",
+                                                                "variance_ptd_aed",
                                                             ]
                                                         );
 
@@ -2589,8 +2625,8 @@ export default function ExpenseCategoryDrillDownModal({
                                                         getValue(
                                                             row,
                                                             [
-                                                                "actual_ytd_aed",
                                                                 "actual_ytd",
+                                                                "actual_ytd_aed",
                                                             ]
                                                         );
 
@@ -2598,8 +2634,8 @@ export default function ExpenseCategoryDrillDownModal({
                                                         getValue(
                                                             row,
                                                             [
-                                                                "target_ytd_aed",
                                                                 "target_ytd",
+                                                                "target_ytd_aed",
                                                             ]
                                                         );
 
@@ -2607,8 +2643,8 @@ export default function ExpenseCategoryDrillDownModal({
                                                         getValue(
                                                             row,
                                                             [
-                                                                "variance_ytd_aed",
                                                                 "variance_ytd",
+                                                                "variance_ytd_aed",
                                                             ]
                                                         );
 
@@ -3035,8 +3071,8 @@ export default function ExpenseCategoryDrillDownModal({
                                                                                     style={{
                                                                                         color: getNumberColor(
                                                                                             getValue(account, [
-                                                                                                "actual_ptd_aed",
                                                                                                 "actual_ptd",
+                                                                                                "actual_ptd_aed",
                                                                                             ]),
                                                                                             "#475569"
                                                                                         ),
@@ -3044,8 +3080,8 @@ export default function ExpenseCategoryDrillDownModal({
                                                                                 >
                                                                                     {formatDisplayNumber(
                                                                                         getValue(account, [
-                                                                                            "actual_ptd_aed",
                                                                                             "actual_ptd",
+                                                                                            "actual_ptd_aed",
                                                                                         ])
                                                                                     )}
                                                                                 </span>
@@ -3065,8 +3101,8 @@ export default function ExpenseCategoryDrillDownModal({
                                                                                         "#94a3b8",
                                                                                 }}
                                                                             >
-                                                                                <span style={{ color: getNumberColor(getValue(account, ["target_ptd"]), "#475569") }}>
-                                                                                    {formatDisplayNumber(getValue(account, ["target_ptd"]))}
+                                                                                <span style={{ color: getNumberColor(getValue(account, ["target_ptd", "target_ptd_aed"]), "#475569") }}>
+                                                                                    {formatDisplayNumber(getValue(account, ["target_ptd", "target_ptd_aed"]))}
                                                                                 </span>
                                                                             </td>
 
@@ -3084,8 +3120,8 @@ export default function ExpenseCategoryDrillDownModal({
                                                                                         "#94a3b8",
                                                                                 }}
                                                                             >
-                                                                                <span style={{ color: getVarianceColor(getValue(account, ["variance_ptd"]), "#475569") }}>
-                                                                                    {formatDisplayNumber(getValue(account, ["variance_ptd"]))}
+                                                                                <span style={{ color: getVarianceColor(getValue(account, ["variance_ptd", "variance_ptd_aed"]), "#475569") }}>
+                                                                                    {formatDisplayNumber(getValue(account, ["variance_ptd", "variance_ptd_aed"]))}
                                                                                 </span>
                                                                             </td>
 
@@ -3130,8 +3166,8 @@ export default function ExpenseCategoryDrillDownModal({
                                                                                     style={{
                                                                                         color: getNumberColor(
                                                                                             getValue(account, [
-                                                                                                "actual_ytd_aed",
                                                                                                 "actual_ytd",
+                                                                                                "actual_ytd_aed",
                                                                                             ]),
                                                                                             "#475569"
                                                                                         ),
@@ -3139,8 +3175,8 @@ export default function ExpenseCategoryDrillDownModal({
                                                                                 >
                                                                                     {formatDisplayNumber(
                                                                                         getValue(account, [
-                                                                                            "actual_ytd_aed",
                                                                                             "actual_ytd",
+                                                                                            "actual_ytd_aed",
                                                                                         ])
                                                                                     )}
                                                                                 </span>
@@ -3160,8 +3196,8 @@ export default function ExpenseCategoryDrillDownModal({
                                                                                         "#94a3b8",
                                                                                 }}
                                                                             >
-                                                                                <span style={{ color: getNumberColor(getValue(account, ["target_ytd"]), "#475569") }}>
-                                                                                    {formatDisplayNumber(getValue(account, ["target_ytd"]))}
+                                                                                <span style={{ color: getNumberColor(getValue(account, ["target_ytd", "target_ytd_aed"]), "#475569") }}>
+                                                                                    {formatDisplayNumber(getValue(account, ["target_ytd", "target_ytd_aed"]))}
                                                                                 </span>
                                                                             </td>
 
@@ -3179,8 +3215,8 @@ export default function ExpenseCategoryDrillDownModal({
                                                                                         "#94a3b8",
                                                                                 }}
                                                                             >
-                                                                                <span style={{ color: getVarianceColor(getValue(account, ["variance_ytd"]), "#475569") }}>
-                                                                                    {formatDisplayNumber(getValue(account, ["variance_ytd"]))}
+                                                                                <span style={{ color: getVarianceColor(getValue(account, ["variance_ytd", "variance_ytd_aed"]), "#475569") }}>
+                                                                                    {formatDisplayNumber(getValue(account, ["variance_ytd", "variance_ytd_aed"]))}
                                                                                 </span>
                                                                             </td>
 

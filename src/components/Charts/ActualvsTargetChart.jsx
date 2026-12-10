@@ -1502,12 +1502,16 @@ const normalizeChartData = (data = []) => {
         const actual =
             item?.actual !== undefined
                 ? item.actual
-                : item?.actual_ptd_aed;
+                : item?.actual_ptd !== undefined
+                    ? item.actual_ptd
+                    : item?.actual_ptd_aed;
 
         const target =
             item?.target !== undefined
                 ? item.target
-                : item?.target_ptd_aed;
+                : item?.target_ptd !== undefined
+                    ? item.target_ptd
+                    : item?.target_ptd_aed;
 
         const variance =
             item?.variance_ptd !== undefined
@@ -2296,7 +2300,7 @@ export default function ActualVsTargetChart({
                             whiteSpace: "nowrap",
                         }}
                     >
-                        AED
+                        {reportingCurrency}
                     </button>
 
                     <button
@@ -2337,7 +2341,7 @@ export default function ActualVsTargetChart({
                             whiteSpace: "nowrap",
                         }}
                     >
-                        AED Millions
+                        {reportingCurrency} Millions
                     </button>
                 </div>
 
@@ -3040,7 +3044,7 @@ export default function ActualVsTargetChart({
             >
                 Amount (
                 {displayUnit === "AED_MILLIONS"
-                    ? "AED Millions"
+                    ? `${reportingCurrency} Millions`
                     : reportingCurrency}
                 )
             </div>

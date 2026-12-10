@@ -148,8 +148,8 @@ const formatAmountByViewUnit = (value, unit = "AED") => {
     return formatAmount(number);
 };
 
-const getViewUnitLabel = (unit = "AED") =>
-    unit === "AED MILLIONS" ? "AED Millions" : "AED";
+const getViewUnitLabel = (unit = "AED", currency = "AED") =>
+    unit === "AED MILLIONS" ? `${currency} Millions` : currency;
 
 
 /* =========================================================
@@ -1386,8 +1386,8 @@ const ActualVsTargetTable = ({
                 getRowValue(
                     row,
                     [
-                        "actual_ptd_aed",
                         "actual_ptd",
+                        "actual_ptd_aed",
                         "actual",
                     ]
                 )
@@ -1403,8 +1403,8 @@ const ActualVsTargetTable = ({
                     getRowValue(
                         row,
                         [
-                            "actual_ptd_aed",
                             "actual_ptd",
+                            "actual_ptd_aed",
                             "actual",
                         ]
                     );
@@ -1433,8 +1433,8 @@ const ActualVsTargetTable = ({
                     getRowValue(
                         row,
                         [
-                            "target_ptd_aed",
                             "target_ptd",
+                            "target_ptd_aed",
                             "target",
                         ]
                     );
@@ -1452,8 +1452,8 @@ const ActualVsTargetTable = ({
                     getRowValue(
                         row,
                         [
-                            "target_ptd_aed",
                             "target_ptd",
+                            "target_ptd_aed",
                             "target",
                         ]
                     );
@@ -1546,15 +1546,15 @@ const ActualVsTargetTable = ({
                         </th>
 
                         <th className="text-right">
-                            Actual MTD ({getViewUnitLabel(unit)})
+                            Actual MTD ({getViewUnitLabel(unit, currency)})
                         </th>
 
                         <th className="text-right">
-                            Target MTD ({getViewUnitLabel(unit)})
+                            Target MTD ({getViewUnitLabel(unit, currency)})
                         </th>
 
                         <th className="text-right">
-                            Variance MTD ({getViewUnitLabel(unit)})
+                            Variance MTD ({getViewUnitLabel(unit, currency)})
                         </th>
 
                         <th className="text-right">
@@ -1587,8 +1587,8 @@ const ActualVsTargetTable = ({
                                 getRowValue(
                                     row,
                                     [
-                                        "actual_ptd_aed",
                                         "actual_ptd",
+                                        "actual_ptd_aed",
                                         "actual",
                                     ]
                                 );
@@ -1598,8 +1598,8 @@ const ActualVsTargetTable = ({
                                 getRowValue(
                                     row,
                                     [
-                                        "target_ptd_aed",
                                         "target_ptd",
+                                        "target_ptd_aed",
                                         "target",
                                     ]
                                 );
@@ -1944,7 +1944,7 @@ const GenericTable = ({
 
                             {firstMetricType ===
                                 "amount"
-                                ? ` (${getViewUnitLabel(unit)})`
+                                ? ` (${getViewUnitLabel(unit, currency)})`
                                 : ""}
 
                         </th>
@@ -2013,7 +2013,7 @@ const GenericTable = ({
 
                         <td className="text-right">
 
-                            {getViewUnitLabel(unit)}{" "}
+                            {getViewUnitLabel(unit, currency)}{" "}
 
                             {formatAmountByViewUnit(
                                 totalAmount,
@@ -2749,8 +2749,8 @@ export default function OperatingAnalysisViewAllModal({
                     getRowValue(
                         row,
                         [
-                            "actual_ptd_aed",
                             "actual_ptd",
+                            "actual_ptd_aed",
                             "actual",
                         ]
                     );
@@ -2962,8 +2962,8 @@ export default function OperatingAnalysisViewAllModal({
                         getRowValue(
                             row,
                             [
-                                "target_ptd_aed",
                                 "target_ptd",
+                                "target_ptd_aed",
                                 "target",
                             ]
                         )
@@ -3040,8 +3040,8 @@ export default function OperatingAnalysisViewAllModal({
                         getRowValue(
                             row,
                             [
-                                "target_ptd_aed",
                                 "target_ptd",
+                                "target_ptd_aed",
                                 "target",
                             ]
                         );
@@ -3525,8 +3525,8 @@ export default function OperatingAnalysisViewAllModal({
                                 getRowValue(
                                     row,
                                     [
-                                        "target_ptd_aed",
                                         "target_ptd",
+                                        "target_ptd_aed",
                                         "target",
                                     ]
                                 );
@@ -3570,8 +3570,8 @@ export default function OperatingAnalysisViewAllModal({
                     const actual = getRowValue(
                         row,
                         [
-                            "actual_ptd_aed",
                             "actual_ptd",
+                            "actual_ptd_aed",
                             "actual",
                         ]
                     );
@@ -3579,8 +3579,8 @@ export default function OperatingAnalysisViewAllModal({
                     const target = getRowValue(
                         row,
                         [
-                            "target_ptd_aed",
                             "target_ptd",
+                            "target_ptd_aed",
                             "target",
                         ]
                     );
@@ -5475,8 +5475,8 @@ export default function OperatingAnalysisViewAllModal({
                                         }}
                                     >
                                         {unit === "AED MILLIONS"
-                                            ? "AED Millions"
-                                            : "AED"}
+                                            ? `${currency} Millions`
+                                            : currency}
                                     </button>
                                 ))}
                             </div>

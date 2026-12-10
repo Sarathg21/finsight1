@@ -2141,22 +2141,34 @@ export default function OperatingAnalysis() {
                                 "",
 
                             actual:
-                                item?.actual_ptd_aed ??
                                 item?.actual_ptd ??
+                                item?.actual_ptd_aed ??
                                 null,
 
                             target:
-                                item?.target_ptd_aed ??
                                 item?.target_ptd ??
+                                item?.target_ptd_aed ??
                                 null,
 
                             variance:
-                                item?.variance_ptd_aed ??
                                 item?.variance_ptd ??
+                                item?.variance_ptd_aed ??
                                 null,
 
                             variance_pct:
                                 item?.variance_ptd_pct ??
+                                null,
+
+                            actual_ptd:
+                                item?.actual_ptd ??
+                                null,
+
+                            target_ptd:
+                                item?.target_ptd ??
+                                null,
+
+                            variance_ptd:
+                                item?.variance_ptd ??
                                 null,
 
                             actual_ptd_aed:
@@ -2473,22 +2485,34 @@ Only the View All API is refreshed.
                                 item?.category ?? "",
 
                             actual:
-                                item?.actual_ptd_aed ??
                                 item?.actual_ptd ??
+                                item?.actual_ptd_aed ??
                                 null,
 
                             target:
-                                item?.target_ptd_aed ??
                                 item?.target_ptd ??
+                                item?.target_ptd_aed ??
                                 null,
 
                             variance:
-                                item?.variance_ptd_aed ??
                                 item?.variance_ptd ??
+                                item?.variance_ptd_aed ??
                                 null,
 
                             variance_pct:
                                 item?.variance_ptd_pct ??
+                                null,
+
+                            actual_ptd:
+                                item?.actual_ptd ??
+                                null,
+
+                            target_ptd:
+                                item?.target_ptd ??
+                                null,
+
+                            variance_ptd:
+                                item?.variance_ptd ??
                                 null,
 
                             actual_ptd_aed:
@@ -2868,18 +2892,18 @@ Only the View All API is refreshed.
                 setSummaryData({
 
                     actualPTD:
-                        summary.actual_ptd_aed ??
                         summary.actual_ptd ??
+                        summary.actual_ptd_aed ??
                         null,
 
                     targetPTD:
-                        summary.target_ptd_aed ??
                         summary.target_ptd ??
+                        summary.target_ptd_aed ??
                         null,
 
                     variancePTD:
-                        summary.variance_ptd_aed ??
                         summary.variance_ptd ??
+                        summary.variance_ptd_aed ??
                         null,
 
                     variancePTDPercent:
@@ -2887,18 +2911,18 @@ Only the View All API is refreshed.
                         null,
 
                     actualYTD:
-                        summary.actual_ytd_aed ??
                         summary.actual_ytd ??
+                        summary.actual_ytd_aed ??
                         null,
 
                     targetYTD:
-                        summary.target_ytd_aed ??
                         summary.target_ytd ??
+                        summary.target_ytd_aed ??
                         null,
 
                     varianceYTD:
-                        summary.variance_ytd_aed ??
                         summary.variance_ytd ??
+                        summary.variance_ytd_aed ??
                         null,
 
                     varianceYTDPercent:
@@ -2945,20 +2969,30 @@ Only the View All API is refreshed.
                                 "",
 
                             actual:
-                                item?.actual_ptd_aed !=
+                                item?.actual_ptd !=
                                     null
                                     ? Number(
-                                        item.actual_ptd_aed
+                                        item.actual_ptd
                                     )
-                                    : null,
+                                    : item?.actual_ptd_aed !=
+                                        null
+                                        ? Number(
+                                            item.actual_ptd_aed
+                                        )
+                                        : null,
 
                             target:
-                                item?.target_ptd_aed !=
+                                item?.target_ptd !=
                                     null
                                     ? Number(
-                                        item.target_ptd_aed
+                                        item.target_ptd
                                     )
-                                    : null,
+                                    : item?.target_ptd_aed !=
+                                        null
+                                        ? Number(
+                                            item.target_ptd_aed
+                                        )
+                                        : null,
                         })
                     )
                 );
@@ -2984,15 +3018,15 @@ Only the View All API is refreshed.
                                 "",
 
                             value:
-                                item?.amount_aed !=
+                                item?.amount !=
                                     null
                                     ? Number(
-                                        item.amount_aed
+                                        item.amount
                                     )
-                                    : item?.amount !=
+                                    : item?.amount_aed !=
                                         null
                                         ? Number(
-                                            item.amount
+                                            item.amount_aed
                                         )
                                         : null,
 

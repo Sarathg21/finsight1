@@ -637,14 +637,13 @@ const getTotalMonthValue = (
 ========================================================= */
 
 const getActualYTD = (item) => {
-    // Prefer the full-precision AED field for calculations.
-    // The *_ytd fields are display-rounded API values.
+    // Prefer the selected reporting_currency field before falling back to *_aed.
     return (
-        item?.actual_ytd_aed ??
-        item?.actualYtdaed ??
         item?.actual_ytd ??
         item?.actualYTD ??
         item?.ytd ??
+        item?.actual_ytd_aed ??
+        item?.actualYtdaed ??
         null
     );
 };
@@ -695,15 +694,14 @@ const getTotalYTD = (data) => sumYTDField(data, getActualYTD);
 ========================================================= */
 
 const getTargetYTD = (item) => {
-    // Prefer the full-precision AED field for calculations.
-    // The *_ytd fields are display-rounded API values.
+    // Prefer the selected reporting_currency field before falling back to *_aed.
     return (
-        item?.target_ytd_aed ??
-        item?.targetYtdaed ??
         item?.target_ytd ??
         item?.targetYTD ??
         item?.ytd_target ??
         item?.target ??
+        item?.target_ytd_aed ??
+        item?.targetYtdaed ??
         null
     );
 };
@@ -2408,7 +2406,7 @@ function MonthOnMonthOpexViewAllModal({
                             cursor: "pointer",
                         }}
                     >
-                        AED
+                        {reportingCurrency || "AED"}
                     </button>
 
                     <button
@@ -2427,7 +2425,7 @@ function MonthOnMonthOpexViewAllModal({
                             cursor: "pointer",
                         }}
                     >
-                        AED Millions
+                        {reportingCurrency || "AED"} Millions
                     </button>
 
                     <ExportButtons
@@ -3942,7 +3940,8 @@ export default function MonthOnMonthOpexReport({
         }
 
         return displayValue(
-            number
+            number,
+            displayUnit
         );
     };
 
@@ -5596,7 +5595,7 @@ export default function MonthOnMonthOpexReport({
                                     "pointer",
                             }}
                         >
-                            AED
+                            {reportingCurrency || "AED"}
                         </button>
 
                         <button
@@ -5634,7 +5633,7 @@ export default function MonthOnMonthOpexReport({
                                     "pointer",
                             }}
                         >
-                            AED Millions
+                            {reportingCurrency || "AED"} Millions
                         </button>
                     </div>
                 </div>

@@ -4468,36 +4468,36 @@ const getActualYTD = (item) => {
 
 const getTargetPTD = (item) => {
     return (
-        item?.target_ptd_aed ??
         item?.targetPTD ??
         item?.target_ptd ??
+        item?.target_ptd_aed ??
         null
     );
 };
 
 const getVariancePTD = (item) => {
     return (
-        item?.variance_ptd_aed ??
         item?.variancePTD ??
         item?.variance_ptd ??
+        item?.variance_ptd_aed ??
         null
     );
 };
 
 const getTargetYTD = (item) => {
     return (
-        item?.target_ytd_aed ??
         item?.targetYTD ??
         item?.target_ytd ??
+        item?.target_ytd_aed ??
         null
     );
 };
 
 const getVarianceYTD = (item) => {
     return (
-        item?.variance_ytd_aed ??
         item?.varianceYTD ??
         item?.variance_ytd ??
+        item?.variance_ytd_aed ??
         null
     );
 };
@@ -6563,7 +6563,11 @@ export default function ExpenseCategoryDrillDown({
                                 fontWeight: 600,
                             }}
                         >
-                            (Amounts in {amountUnit})
+                            (Amounts in{" "}
+                            {amountUnit === "AED MILLION"
+                                ? `${appliedTableFilters?.currency || reportingCurrency || "AED"} MILLION`
+                                : (appliedTableFilters?.currency || reportingCurrency || "AED")}
+                            )
                         </span>
                     </h3>
 
@@ -6684,7 +6688,9 @@ export default function ExpenseCategoryDrillDown({
                                     whiteSpace: "nowrap",
                                 }}
                             >
-                                {unit}
+                                {unit === "AED MILLION"
+                                    ? `${appliedTableFilters?.currency || reportingCurrency || "AED"} MILLION`
+                                    : (appliedTableFilters?.currency || reportingCurrency || "AED")}
                             </button>
                         ))}
                     </div>
