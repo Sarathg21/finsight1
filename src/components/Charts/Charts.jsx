@@ -2599,7 +2599,7 @@ const WaterfallBar = (props) => {
 
 export function WorkingCapitalComponents({
   title = "Working Capital Components (AED)",
-  data = workingCapitalComponents,
+  data = [],
   currency = "AED",
 }) {
   /* -------------------------------------------------------
@@ -2855,7 +2855,7 @@ export function WorkingCapitalComponents({
 
 export function CurrentAssetsVsLiabilities({
   title = "Current Assets vs Current Liabilities (AED)",
-  data = currentAssetsVsLiabilitiesData,
+  data = [],
   currency = "AED",
 }) {
   const formatAmount = (value) => {

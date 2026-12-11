@@ -14231,6 +14231,8 @@ import {
     BriefcaseBusiness, Scale, CircleDollarSign,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
 import {
     ResponsiveContainer,
     BarChart,
@@ -14752,22 +14754,27 @@ function useResponsiveColumns() {
     return { isMobile: width <= 768, isSmall: width <= 480, isTablet: width > 768 && width <= 1280, isMedium: width > 768 && width <= 1100 };
 }
 
-function CountUp({ value, decimals = 1, duration = 1000 }) {
+function CountUp({ value, decimals = 1, duration = 250 }) {
     const numeric = Number(value);
     const safe = Number.isFinite(numeric) ? numeric : 0;
-    const [display, setDisplay] = useState(0);
+    const prevRef = useRef(safe);
+    const [display, setDisplay] = useState(safe);
     useEffect(() => {
+        const startVal = Number.isFinite(prevRef.current) ? prevRef.current : 0;
+        prevRef.current = safe;
+        if (startVal === safe || duration <= 0) {
+            setDisplay(safe);
+            return undefined;
+        }
         let startTime = null;
         let frameId = null;
         let cancelled = false;
-        setDisplay(0);
         const tick = (time) => {
             if (cancelled) return;
             if (startTime === null) startTime = time;
             const progress = Math.min((time - startTime) / duration, 1);
-            // Match Sales Revenue's smooth ease-out count-up animation.
             const eased = progress === 1 ? 1 : 1 - Math.pow(2, -10 * progress);
-            setDisplay(safe * eased);
+            setDisplay(startVal + (safe - startVal) * eased);
             if (progress < 1) frameId = requestAnimationFrame(tick);
             else setDisplay(safe);
         };
@@ -14880,7 +14887,7 @@ function CardHeader({ title, subtitle, onViewAll, onExportExcel, onExportPdf, he
     </div>;
 }
 
-function TableCard({ title, subtitle, rows, totalLabel, totalValue, totalPct, onViewAll, onExportExcel, onExportPdf, currency = "AED", className = "" }) {
+function TableCard({ title, subtitle, rows, totalLabel, totalValue, totalPct, onViewAll, onExportExcel, onExportPdf, currency = "AED", className = "", loading = false }) {
     return <motion.section className={`fp-sales-card ${className}`.trim()} style={{ ...styles.card, ...(className.includes("fp-liabilities-card") ? { minHeight: 0, display: "flex", flexDirection: "column" } : {}) }} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .3 }} whileHover={{ boxShadow: shadowHover }}>
         <CardHeader title={title} subtitle={subtitle} onViewAll={onViewAll} onExportExcel={onExportExcel} onExportPdf={onExportPdf} />
         <div style={styles.tableWrap}>
@@ -14890,7 +14897,13 @@ function TableCard({ title, subtitle, rows, totalLabel, totalValue, totalPct, on
                     <th style={{ ...styles.th, textAlign: "right", width: "28%" }}>Amount<br />({currency} M)</th>
                     <th style={{ ...styles.th, textAlign: "right", width: "26%" }}>% of<br />Total</th>
                 </tr></thead>
-                <tbody>{rows.length ? rows.map((row) => (
+                <tbody>{loading ? Array.from({ length: 4 }).map((_, index) => (
+                    <tr key={`table-skel-${index}`}>
+                        <td style={styles.td}><Skeleton height={12} width="72%" /></td>
+                        <td style={{ ...styles.td, textAlign: "right" }}><Skeleton height={12} width="65%" /></td>
+                        <td style={{ ...styles.td, textAlign: "right" }}><Skeleton height={12} width="55%" /></td>
+                    </tr>
+                )) : rows.length ? rows.map((row) => (
                     <tr key={row.item}><td style={{ ...styles.td, color: "#334155", fontWeight: 600 }}>{row.item}</td>
                         <td style={{ ...styles.td, textAlign: "right", fontVariantNumeric: "tabular-nums", color: valueTextColor(row.amount, "#334155") }}>{row.amount === null || row.amount === undefined || !Number.isFinite(Number(row.amount)) ? "—" : Number(row.amount).toFixed(1)}</td>
                         <td style={{ ...styles.td, textAlign: "right", fontVariantNumeric: "tabular-nums", color: valueTextColor(row.pct, "#334155") }}>{row.pct === null || row.pct === undefined || !Number.isFinite(Number(row.pct)) ? "—" : `${Number(row.pct).toFixed(1)}%`}</td>
@@ -14898,8 +14911,8 @@ function TableCard({ title, subtitle, rows, totalLabel, totalValue, totalPct, on
                 )) : <tr><td colSpan={3}><NoDataState /></td></tr>}</tbody>
                 <tfoot><tr>
                     <td style={{ ...styles.totalTd }}>{totalLabel}</td>
-                    <td style={{ ...styles.totalTd, textAlign: "right", color: valueTextColor(totalValue, "#1e3a8a") }}>{totalValue === null || totalValue === undefined || !Number.isFinite(Number(totalValue)) ? "—" : Number(totalValue).toFixed(1)}</td>
-                    <td style={{ ...styles.totalTd, textAlign: "right" }}>{totalPct === null || totalPct === undefined ? "—" : `${formatFixed(totalPct, 1)}%`}</td>
+                    <td style={{ ...styles.totalTd, textAlign: "right", color: valueTextColor(totalValue, "#1e3a8a") }}>{loading ? <Skeleton height={12} width="60%" /> : (totalValue === null || totalValue === undefined || !Number.isFinite(Number(totalValue)) ? "—" : Number(totalValue).toFixed(1))}</td>
+                    <td style={{ ...styles.totalTd, textAlign: "right" }}>{loading ? <Skeleton height={12} width="50%" /> : (totalPct === null || totalPct === undefined ? "—" : `${formatFixed(totalPct, 1)}%`)}</td>
                 </tr></tfoot>
             </table>
         </div>
@@ -14991,12 +15004,21 @@ function downloadExcelFile(title, columns, rows, filename) {
     setTimeout(() => URL.revokeObjectURL(url), 500);
 }
 
-function printPdfFile(title, columns, rows) {
-    const escapeHtml = (value) => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    const win = window.open("", "_blank", "width=1100,height=800");
-    if (!win) return;
-    win.document.write(`<!doctype html><html><head><title>${escapeHtml(title)}</title><style>body{font-family:Arial,sans-serif;padding:28px;color:#0f172a}h2{font-size:18px;margin:0 0 16px}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #cbd5e1;padding:8px;text-align:left}th{background:#f1f5f9;color:#1e3a8a}td:nth-child(n+2),th:nth-child(n+2){text-align:right}@media print{button{display:none}}</style></head><body><h2>${escapeHtml(title)}</h2><table><thead><tr>${columns.map((c) => `<th>${escapeHtml(c)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`).join("")}</tbody></table><script>window.onload=()=>window.print();</script></body></html>`);
-    win.document.close();
+function printPdfFile(title, columns, rows, filename) {
+    const doc = new jsPDF({ orientation: columns.length > 6 ? "landscape" : "portrait", unit: "pt", format: "a4" });
+    doc.setFontSize(13);
+    doc.setTextColor(15, 23, 42);
+    doc.text(String(title || "Financial Position"), 28, 30);
+    autoTable(doc, {
+        head: [columns],
+        body: rows.map((row) => row.map((cell) => String(cell ?? ""))),
+        startY: 42,
+        styles: { fontSize: 8.5, cellPadding: 5, textColor: [51, 65, 85] },
+        headStyles: { fillColor: [30, 58, 138], textColor: 255, fontStyle: "bold" },
+        alternateRowStyles: { fillColor: [248, 250, 252] },
+    });
+    const safeName = String(filename || "financial-position.pdf").replace(/\.(xls|xlsx|csv)$/i, ".pdf");
+    doc.save(safeName.endsWith(".pdf") ? safeName : `${safeName}.pdf`);
 }
 
 function ActionMenu({ onViewAll, onExportExcel, onExportPdf }) {
@@ -15346,19 +15368,27 @@ function normalizeFinancialFilterOptions(payload) {
         };
     }).filter((item) => item.id && item.name);
 
+    const FINANCIAL_POSITION_SUPPORTED_CURRENCIES = ["AED", "USD", "SAR", "OMR", "QAR", "INR"];
     const rawCurrencies = data.reporting_currencies ?? data.reportingCurrencies ?? data.currencies ?? data.currency_options ?? data.ledger_currencies ?? [];
     const currencies = toArray(rawCurrencies)
         .map((item) => typeof item === "object" ? (item?.value ?? item?.code ?? item?.currency ?? item?.name) : item)
-        .filter(Boolean)
-        .map(String);
+        .filter((code) => Boolean(code) && String(code).trim().toUpperCase() !== "EAR")
+        .map((code) => String(code).trim());
     const reportingCurrency = data.reporting_currency ?? data.reportingCurrency ?? "";
+    const mergedCurrencies = [
+        ...new Set([
+            ...(reportingCurrency && String(reportingCurrency).trim().toUpperCase() !== "EAR" ? [String(reportingCurrency).trim()] : []),
+            ...currencies,
+            ...FINANCIAL_POSITION_SUPPORTED_CURRENCIES,
+        ]),
+    ];
 
     return {
         legalGroups: optionList(data.legal_groups ?? data.legalGroups),
         legalEntities: optionList(data.legal_entities ?? data.legalEntities),
         parentDivisions: optionList(data.parent_divisions ?? data.parentDivisions),
         subDivisions: optionList(data.subdivisions ?? data.sub_divisions ?? data.subDivisions),
-        reportingCurrencies: [...new Set([...(currencies.length ? currencies : []), ...(reportingCurrency ? [String(reportingCurrency)] : [])])],
+        reportingCurrencies: mergedCurrencies,
         asOnDates: toArray(data.as_on_dates ?? data.asOnDates).map((item) => typeof item === "object" ? (item?.value ?? item?.date ?? item?.as_on_date) : item).filter(Boolean).map(String),
         operationalAsOnDate: data.operational_as_on_date ?? data.operationalAsOnDate ?? "",
     };
@@ -15609,8 +15639,16 @@ function normalizeComposition(response) {
     const liabilities = Array.isArray(data.current_liabilities) ? data.current_liabilities
         : (Array.isArray(data.currentLiabilities) ? data.currentLiabilities
             : (Array.isArray(data.liabilities) ? data.liabilities : []));
-    const totalCurrentAssets = nullableNum(firstValue(data, ["total_current_assets", "totalCurrentAssets", "current_assets_total", "currentAssetsTotal"], null));
-    const totalCurrentLiabilities = nullableNum(firstValue(data, ["total_current_liabilities", "totalCurrentLiabilities", "current_liabilities_total", "currentLiabilitiesTotal"], null));
+    const totalCurrentAssetsRaw = nullableNum(firstValue(data, ["total_current_assets", "totalCurrentAssets", "current_assets_total", "currentAssetsTotal"], null));
+    const totalCurrentLiabilitiesRaw = nullableNum(firstValue(data, ["total_current_liabilities", "totalCurrentLiabilities", "current_liabilities_total", "currentLiabilitiesTotal"], null));
+    const sumAmounts = (rows) => {
+        const rawAmounts = rows.map((row) => nullableNum(firstValue(row, ["amount", "value", "current_assets", "current_liabilities"], null)));
+        return rawAmounts.some((value) => value !== null)
+            ? rawAmounts.reduce((sum, value) => sum + (value ?? 0), 0)
+            : null;
+    };
+    const totalCurrentAssets = totalCurrentAssetsRaw ?? sumAmounts(assets);
+    const totalCurrentLiabilities = totalCurrentLiabilitiesRaw ?? sumAmounts(liabilities);
     const normalizeRows = (rows, total) => {
         const rawAmounts = rows.map((row) => nullableNum(firstValue(row, ["amount", "value", "current_assets", "current_liabilities"], null)));
         const derivedTotal = total ?? (rawAmounts.some((value) => value !== null)
@@ -15843,11 +15881,19 @@ function normalizeKpis(response) {
     const data = (root.kpis && !Array.isArray(root.kpis) ? root.kpis : null)
         ?? root.summary ?? root.metrics ?? root;
     const pick = (...keys) => nullableNum(firstValue(data, keys, null));
+    const currentAssetsVal = pick("total_current_assets", "totalCurrentAssets", "current_assets_total", "currentAssetsTotal");
+    const currentLiabilitiesVal = pick("total_current_liabilities", "totalCurrentLiabilities", "current_liabilities_total", "currentLiabilitiesTotal");
+    const apiCurrentRatio = pick("current_ratio", "currentRatio");
+    const resolvedCurrentRatio = apiCurrentRatio ?? (
+        currentAssetsVal !== null && currentLiabilitiesVal !== null && currentLiabilitiesVal !== 0
+            ? currentAssetsVal / currentLiabilitiesVal
+            : null
+    );
     return [
         { key: "nwc", label: "Net Working Capital", value: pick("net_working_capital", "netWorkingCapital", "nwc", "nwc_value"), unit: "M", icon: "▤", cardBg: "#f0fdf4", iconBg: "#dcfce7", accent: "#16a34a" },
-        { key: "assets", label: "Total Current Assets", value: pick("total_current_assets", "totalCurrentAssets", "current_assets_total", "currentAssetsTotal"), unit: "M", icon: "▣", cardBg: "#f0f5ff", iconBg: "#dbeafe", accent: "#2563eb" },
-        { key: "liabilities", label: "Total Current Liabilities", value: pick("total_current_liabilities", "totalCurrentLiabilities", "current_liabilities_total", "currentLiabilitiesTotal"), unit: "M", icon: "▣", cardBg: "#fff1f2", iconBg: "#ffe4e6", accent: "#e11d48" },
-        { key: "ratio", label: "Current Ratio", value: pick("current_ratio", "currentRatio"), ratio: true, decimals: 2, icon: "◉", cardBg: "#faf5ff", iconBg: "#ede9fe", accent: "#7c3aed" },
+        { key: "assets", label: "Total Current Assets", value: currentAssetsVal, unit: "M", icon: "▣", cardBg: "#f0f5ff", iconBg: "#dbeafe", accent: "#2563eb" },
+        { key: "liabilities", label: "Total Current Liabilities", value: currentLiabilitiesVal, unit: "M", icon: "▣", cardBg: "#fff1f2", iconBg: "#ffe4e6", accent: "#e11d48" },
+        { key: "ratio", label: "Current Ratio", value: resolvedCurrentRatio, ratio: true, decimals: 2, icon: "◉", cardBg: "#faf5ff", iconBg: "#ede9fe", accent: "#7c3aed" },
         { key: "roi", label: "ROI %", value: pick("roi_pct", "roi_percentage", "roi_percent", "roiPercentage", "roiPercent", "roi"), ratio: true, decimals: 2, suffix: "%", icon: "%", cardBg: "#ecfdf5", iconBg: "#d1fae5", accent: "#059669" },
         { key: "turnover", label: "NWC Turnover Ratio", value: pick("nwc_turnover_ratio", "nwcTurnoverRatio"), ratio: true, decimals: 2, suffix: "x", icon: "◷", cardBg: "#fffbeb", iconBg: "#fef3c7", accent: "#d97706" },
         { key: "investments", label: "Total Investments", value: pick("total_investments", "totalInvestments", "total_investment", "investments_total"), unit: "M", icon: "↗", cardBg: "#ecfeff", iconBg: "#cffafe", accent: "#0891b2" },
@@ -17841,6 +17887,7 @@ export default function FinancialPosition() {
     const [modalError, setModalError] = useState("");
     const [modalData, setModalData] = useState({});
     const requestCache = useRef(new Map());
+    const initialSnapshotRef = useRef(null);
 
     const requestOnce = async (key, fn) => {
         if (requestCache.current.has(key)) return requestCache.current.get(key);
@@ -17928,6 +17975,7 @@ export default function FinancialPosition() {
                     }
                 }
 
+                initialSnapshotRef.current = { options: initialOptions, filters: initialFilters };
                 setFilterOptions(initialOptions);
                 setModalFilterOptions(initialOptions);
                 setFilters(initialFilters);
@@ -18390,10 +18438,16 @@ export default function FinancialPosition() {
     const handleApply = () => setAppliedFilters({ ...filters });
 
     const handleReset = () => {
-        const reset = initialLoadedFilters();
+        const snapshot = initialSnapshotRef.current;
+        if (snapshot?.options) {
+            setFilterOptions(snapshot.options);
+        }
+        const reset = snapshot?.filters ? { ...snapshot.filters } : initialLoadedFilters();
         setFilters(reset);
         setAppliedFilters(reset);
-        void requestScopedHierarchy(reset, "legalGroups", false);
+        if (!snapshot?.options) {
+            void requestScopedHierarchy(reset, "legalGroups", false);
+        }
     };
 
     const handleModalFilterChange = (next, key, value) => {
@@ -18495,7 +18549,7 @@ export default function FinancialPosition() {
 
     const exportRows = (title, columns, rows, format, filename) => {
         if (format === "excel") downloadExcelFile(title, columns, rows, filename);
-        if (format === "pdf") printPdfFile(title, columns, rows);
+        if (format === "pdf") printPdfFile(title, columns, rows, filename);
     };
 
     const compositionAssets = dashboard.composition.currentAssets;
@@ -18866,13 +18920,24 @@ export default function FinancialPosition() {
         return { title: "Financial Position", columns: [], rows: [] };
     };
 
+    const exportingSectionRef = useRef(false);
+
     const downloadBackendExport = async (requestFn, filename, filtersOverride = appliedFilters) => {
-        if (!canExportFinancialPosition) return;
+        if (!canExportFinancialPosition || exportingSectionRef.current) return;
+        exportingSectionRef.current = true;
         try {
             const response = await requestFn(buildApiFilters(filtersOverride));
             const payload = response instanceof Blob ? response : (response?.data ?? response);
-            const contentType = response?.headers?.["content-type"] || response?.headers?.["Content-Type"] ||
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+            const contentType = String(
+                response?.headers?.["content-type"] || response?.headers?.["Content-Type"] ||
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            );
+            if (payload instanceof Blob && (contentType.includes("application/json") || contentType.includes("text/plain"))) {
+                const errText = await payload.text();
+                let parsedErr = errText;
+                try { parsedErr = JSON.parse(errText)?.detail || JSON.parse(errText)?.message || errText; } catch { /* ignore */ }
+                throw new Error(parsedErr || "Unable to export Financial Position data.");
+            }
             const blob = payload instanceof Blob ? payload
                 : payload instanceof ArrayBuffer ? new Blob([payload], { type: contentType })
                     : new Blob([payload ?? ""], { type: contentType });
@@ -18886,7 +18951,12 @@ export default function FinancialPosition() {
             setTimeout(() => URL.revokeObjectURL(url), 500);
         } catch (err) {
             console.error("[Financial Position] Export failed", err);
-            setError(getErrorMessage(err, "Unable to export Financial Position data."));
+            const fallbackMsg = err?.code === "ECONNABORTED"
+                ? "Export request timed out. Please filter by a smaller scope and retry."
+                : "Unable to export Financial Position data.";
+            setError(getErrorMessage(err, fallbackMsg));
+        } finally {
+            exportingSectionRef.current = false;
         }
     };
 
@@ -20933,7 +21003,7 @@ export default function FinancialPosition() {
                             Key indicators of liquidity, working capital, assets, liabilities, financing position and equity contribution.
                             <br />
                             <span style={{ background: "#f1f5f9", padding: "2px 8px", borderRadius: 4, display: "inline-block", marginTop: 4, fontWeight: 600 }}>
-                                As On Date: {formatAsOnDate(appliedFilters.asOnDate)}
+                                As On Date: {!filterOptionsLoaded ? "Loading…" : formatAsOnDate(appliedFilters.asOnDate)}
                             </span>
                             &nbsp;|&nbsp;
                             <span style={{ color: "#16a34a", fontWeight: 700 }}>Currency: {appliedFilters.reportingCurrency}</span>
@@ -20975,8 +21045,9 @@ export default function FinancialPosition() {
                 <div className="fp-position-top-row" style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(3,minmax(0,1fr))", gap: 9, marginBottom: 9, alignItems: "start", gridAutoRows: "auto" }}>
                     <TableCard
                         title="Current Assets"
-                        subtitle={`As at ${formatAsOnDate(appliedFilters.asOnDate)}`}
+                        subtitle={`As at ${!filterOptionsLoaded ? "Loading…" : formatAsOnDate(appliedFilters.asOnDate)}`}
                         rows={compositionAssets}
+                        loading={loading || !filterOptionsLoaded}
                         totalLabel="Total Current Assets"
                         totalValue={dashboard.composition.totalCurrentAssets === null ? null : millions(dashboard.composition.totalCurrentAssets)}
                         totalPct={dashboard.composition.totalCurrentAssets === null ? null : 100}
@@ -20988,8 +21059,9 @@ export default function FinancialPosition() {
 
                     <TableCard
                         title="Current Liabilities"
-                        subtitle={`As at ${formatAsOnDate(appliedFilters.asOnDate)}`}
+                        subtitle={`As at ${!filterOptionsLoaded ? "Loading…" : formatAsOnDate(appliedFilters.asOnDate)}`}
                         rows={compositionLiabilities}
+                        loading={loading || !filterOptionsLoaded}
                         totalLabel="Total Current Liabilities"
                         totalValue={dashboard.composition.totalCurrentLiabilities === null ? null : millions(dashboard.composition.totalCurrentLiabilities)}
                         totalPct={dashboard.composition.totalCurrentLiabilities === null ? null : 100}
@@ -21437,7 +21509,7 @@ export default function FinancialPosition() {
                 <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(2,minmax(0,1fr))", gap: 9, marginBottom: 9 }}>
                     <motion.section className="fp-sales-card fp-live-chart" style={{ ...styles.card, minWidth: 0 }} whileHover={{ boxShadow: shadowHover }}>
                         <CardHeader title="Borrowing Position" subtitle="Related Party Loan" onViewAll={() => openTable("borrowing")} onExportExcel={canExportFinancialPosition ? () => exportSection("borrowing", "excel") : undefined} onExportPdf={canExportFinancialPosition ? () => exportSection("borrowing", "pdf") : undefined} />
-                        <div className="fp-sales-chart" style={{ height: 188 }}>{loading ? <Skeleton height={188} /> : !borrowingParent.length ? <NoDataState /> : <ResponsiveContainer width="100%" height={188}><BarChart data={borrowingParent} margin={{ top: 8, right: 4, left: -14, bottom: 42 }}><CartesianGrid vertical={false} stroke="#eef2f7" /><XAxis dataKey="name" tick={<BorrowingBarXAxisTick />} axisLine={false} tickLine={false} interval={0} height={58} /><YAxis tick={{ fontSize: 9, fill: "#94a3b8" }} axisLine={false} tickLine={false} /><Tooltip cursor={{ fill: "rgba(37,99,235,.045)" }} wrapperStyle={{ zIndex: 999999, pointerEvents: "none", overflow: "visible" }} contentStyle={{ background: "transparent", border: "none", boxShadow: "none", padding: 0 }} isAnimationActive={false} content={<BorrowingTooltip currency={appliedFilters.reportingCurrency} />} /><Legend wrapperStyle={{ fontSize: 9, color: "#64748b" }} /><Bar isAnimationActive={true} animationDuration={650} dataKey="longTerm" name="Long-Term Bank Loan" fill="#2563eb" radius={[3, 3, 0, 0]} activeBar={{ stroke: "#173b8f", strokeWidth: 1.1, fillOpacity: 0.88 }} barSize={10} onMouseEnter={(_, index) => setBorrowingBarHover(index)} onMouseLeave={() => setBorrowingBarHover(null)}>{borrowingParent.map((_, index) => <Cell key={`borrow-long-${index}`} fill="#2563eb" opacity={borrowingBarHover !== null && borrowingBarHover !== index ? .32 : 1} />)}</Bar><Bar isAnimationActive={true} animationBegin={80} animationDuration={650} dataKey="relatedParty" name="Related Party Loan" fill="#7c3aed" radius={[3, 3, 0, 0]} activeBar={{ stroke: "#5b21b6", strokeWidth: 1.1, fillOpacity: 0.88 }} barSize={10}>{borrowingParent.map((_, index) => <Cell key={`borrow-related-${index}`} fill="#7c3aed" opacity={borrowingBarHover !== null && borrowingBarHover !== index ? .32 : 1} />)}</Bar><Bar isAnimationActive={true} animationBegin={160} animationDuration={650} dataKey="shortTerm" name="Short-Term Bank Borrowing" fill="#f59e0b" radius={[3, 3, 0, 0]} activeBar={{ stroke: "#b45309", strokeWidth: 1.1, fillOpacity: 0.88 }} barSize={11}>{borrowingParent.map((_, index) => <Cell key={`borrow-short-${index}`} fill="#f59e0b" opacity={borrowingBarHover !== null && borrowingBarHover !== index ? .32 : 1} />)}</Bar></BarChart></ResponsiveContainer>}</div>
+                        <div className="fp-sales-chart" style={{ height: 188 }}>{loading ? <Skeleton height={188} /> : !borrowingParent.length ? <NoDataState /> : <ResponsiveContainer width="100%" height={188}><BarChart data={borrowingParent} margin={{ top: 8, right: 4, left: -14, bottom: 42 }}><CartesianGrid vertical={false} stroke="#eef2f7" /><XAxis dataKey="name" tick={<BorrowingBarXAxisTick />} axisLine={false} tickLine={false} interval={0} height={58} /><YAxis tick={{ fontSize: 9, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={formatMillionCompact} /><Tooltip cursor={{ fill: "rgba(37,99,235,.045)" }} wrapperStyle={{ zIndex: 999999, pointerEvents: "none", overflow: "visible" }} contentStyle={{ background: "transparent", border: "none", boxShadow: "none", padding: 0 }} isAnimationActive={false} content={<BorrowingTooltip currency={appliedFilters.reportingCurrency} />} /><Legend wrapperStyle={{ fontSize: 9, color: "#64748b" }} /><Bar isAnimationActive={true} animationDuration={650} dataKey="longTerm" name="Long-Term Bank Loan" fill="#2563eb" radius={[3, 3, 0, 0]} activeBar={{ stroke: "#173b8f", strokeWidth: 1.1, fillOpacity: 0.88 }} barSize={10} onMouseEnter={(_, index) => setBorrowingBarHover(index)} onMouseLeave={() => setBorrowingBarHover(null)}>{borrowingParent.map((_, index) => <Cell key={`borrow-long-${index}`} fill="#2563eb" opacity={borrowingBarHover !== null && borrowingBarHover !== index ? .32 : 1} />)}</Bar><Bar isAnimationActive={true} animationBegin={80} animationDuration={650} dataKey="relatedParty" name="Related Party Loan" fill="#7c3aed" radius={[3, 3, 0, 0]} activeBar={{ stroke: "#5b21b6", strokeWidth: 1.1, fillOpacity: 0.88 }} barSize={10} onMouseEnter={(_, index) => setBorrowingBarHover(index)} onMouseLeave={() => setBorrowingBarHover(null)}>{borrowingParent.map((_, index) => <Cell key={`borrow-related-${index}`} fill="#7c3aed" opacity={borrowingBarHover !== null && borrowingBarHover !== index ? .32 : 1} />)}</Bar><Bar isAnimationActive={true} animationBegin={160} animationDuration={650} dataKey="shortTerm" name="Short-Term Bank Borrowing" fill="#f59e0b" radius={[3, 3, 0, 0]} activeBar={{ stroke: "#b45309", strokeWidth: 1.1, fillOpacity: 0.88 }} barSize={11} onMouseEnter={(_, index) => setBorrowingBarHover(index)} onMouseLeave={() => setBorrowingBarHover(null)}>{borrowingParent.map((_, index) => <Cell key={`borrow-short-${index}`} fill="#f59e0b" opacity={borrowingBarHover !== null && borrowingBarHover !== index ? .32 : 1} />)}</Bar></BarChart></ResponsiveContainer>}</div>
                     </motion.section>
 
                     <motion.section className="fp-sales-card fp-live-chart" style={{ ...styles.card, minWidth: 0 }} whileHover={{ boxShadow: shadowHover }}>
@@ -21450,7 +21522,7 @@ export default function FinancialPosition() {
             <div className="fp-footer">
                 <span>
                     All values are in <strong>{appliedFilters.reportingCurrency}</strong>&nbsp;|&nbsp;
-                    As On Date: {formatAsOnDate(appliedFilters.asOnDate)}&nbsp;|&nbsp;
+                    As On Date: {!filterOptionsLoaded ? "Loading…" : formatAsOnDate(appliedFilters.asOnDate)}&nbsp;|&nbsp;
                     <span style={{ color: "#16a34a", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 4 }}><span style={{ width: 7, height: 7, borderRadius: "50%", background: "#16a34a", display: "inline-block", animation: "fpPulseLive 1.8s ease-in-out infinite" }} />Live</span>
                 </span>
                 <span>☁️ Source: Oracle Fusion Cloud</span>

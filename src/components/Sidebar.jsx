@@ -117,7 +117,7 @@ function Tip({ label, children, show }) {
   );
 }
 
-export default function Sidebar({ collapsed, onToggle, mobileOpen }) {
+export default function Sidebar({ collapsed, onToggle, mobileOpen, onNavigate }) {
   const { user, logout, canAccess, canView, canAdmin } = useAuth();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
@@ -295,6 +295,7 @@ export default function Sidebar({ collapsed, onToggle, mobileOpen }) {
                       key={item.to}
                       to={item.to}
                       title={!isExpanded ? item.label : undefined}
+                      onClick={() => onNavigate?.()}
                       className={({ isActive }) => isActive ? 'sb-link sb-link--active' : 'sb-link'}
                       style={{ textDecoration: 'none', display: 'block', marginBottom: 1 }}
                     >

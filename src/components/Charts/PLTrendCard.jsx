@@ -143,10 +143,17 @@ const parsePeriodOrder = (row, index) => {
   return Number.MAX_SAFE_INTEGER - (100000 - index);
 };
 
-function normalizeApiData(apiRows) {
+function normalizeApiData(apiRows, currency = 'AED') {
   if (!Array.isArray(apiRows) || apiRows.length === 0) {
     return [];
   }
+
+  const isAed = String(currency || 'AED').toUpperCase() === 'AED';
+  const pickMetric = (r, aedKey, ...keys) => (
+    isAed
+      ? getFirstNumber(r[aedKey], ...keys.map((k) => r[k]))
+      : getFirstNumber(...keys.map((k) => r[k]), r[aedKey])
+  );
 
   return apiRows
     .map((r, index) => ({
@@ -154,36 +161,16 @@ function normalizeApiData(apiRows) {
       __periodOrder: parsePeriodOrder(r, index),
       month: r.period_name ?? r.month ?? r.period ?? '—',
 
-      // Backend values are absolute AED values; convert only for chart scale.
-      revenue:
-        getFirstNumber(
-          r.total_revenue_aed,
-          r.total_revenue,
-          r.revenue
-        ) / M,
+      // Backend values follow the active reporting currency; prioritize non-_aed fields for non-AED selections.
+      revenue: pickMetric(r, 'total_revenue_aed', 'total_revenue', 'revenue') / M,
 
-      grossProfit:
-        getFirstNumber(
-          r.gross_profit_aed,
-          r.gross_profit,
-          r.grossProfit
-        ) / M,
+      grossProfit: pickMetric(r, 'gross_profit_aed', 'gross_profit', 'grossProfit') / M,
 
-      ebitda:
-        getFirstNumber(
-          r.ebitda_aed,
-          r.ebitda,
-          r.EBITDA
-        ) / M,
+      ebitda: pickMetric(r, 'ebitda_aed', 'ebitda', 'EBITDA') / M,
 
       // Existing /api/pl/trend contract exposes net_profit.
       // This is displayed as Net Profit After Tax in the trend.
-      netProfit:
-        getFirstNumber(
-          r.net_profit_aed,
-          r.net_profit,
-          r.netProfit
-        ) / M,
+      netProfit: pickMetric(r, 'net_profit_aed', 'net_profit', 'netProfit') / M,
     }))
     .sort((a, b) => {
       if (a.__periodOrder !== b.__periodOrder) {
@@ -250,12 +237,11 @@ const fmtCompact = (vM) => {
   return `${sign}${abs.toFixed(2)}`;
 };
 
-const FMT_FULL = (vM) => {
+const FMT_FULL = (vM, currency = 'AED') => {
   if (vM === null || vM === undefined) return '—';
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency', currency: 'USD',
+  return `${currency} ${new Intl.NumberFormat('en-US', {
     minimumFractionDigits: 0, maximumFractionDigits: 0,
-  }).format(vM * M);
+  }).format(vM * M)}`;
 };
 
 const pct = (a, b) => b && b !== 0 ? (((a - b) / Math.abs(b)) * 100).toFixed(1) : null;
@@ -1109,8 +1095,8 @@ function PremiumLegend({ series, hidden, hoveredKey, onToggle, onHover, onHoverE
 export default function PLTrendCard({ data: propData, loading: propLoading = false, currency: propCurrency = 'AED', onExport }) {
   /* ─── Resolve live vs demo data source ─── */
   const activeData = useMemo(
-    () => normalizeApiData(propData ?? []),
-    [propData]
+    () => normalizeApiData(propData ?? [], propCurrency),
+    [propData, propCurrency]
   );
 
   const trendRangeLabel = useMemo(() => {
@@ -1293,7 +1279,7 @@ export default function PLTrendCard({ data: propData, loading: propLoading = fal
 
   const handleCopyData = () => {
     const text = activeData.map(r =>
-      `${r.month}: Rev $${r.revenue}M | GP $${r.grossProfit}M | EBITDA $${r.ebitda}M | NPAT $${r.netProfit}M`
+      `${r.month}: Rev ${propCurrency} ${r.revenue}M | GP ${propCurrency} ${r.grossProfit}M | EBITDA ${propCurrency} ${r.ebitda}M | NPAT ${propCurrency} ${r.netProfit}M`
     ).join('\n');
     navigator.clipboard.writeText(text).then(() => {
       setCopied(true);

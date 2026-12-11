@@ -440,9 +440,16 @@ function normalizeOpexFilterOptions(
         payload?.reporting_currency ??
         [];
 
+    const INVALID_CURRENCY_CODES = new Set(["EAR"]);
+
     let currencies =
         normalizeCurrencyOptions(
             rawCurrencies
+        ).filter(
+            (item) =>
+                !INVALID_CURRENCY_CODES.has(
+                    String(item?.value || "").trim().toUpperCase()
+                )
         );
 
     if (
@@ -452,6 +459,11 @@ function normalizeOpexFilterOptions(
         currencies =
             normalizeCurrencyOptions(
                 payload.default_reporting_currency
+            ).filter(
+                (item) =>
+                    !INVALID_CURRENCY_CODES.has(
+                        String(item?.value || "").trim().toUpperCase()
+                    )
             );
     }
 
@@ -2814,7 +2826,7 @@ export default function OpexFilters({
             resetFilters
         );
 
-        onReset?.();
+        onReset?.(resetFilters);
 
         /*
          * Restore the FJ Group entity list on reset. The same filter state

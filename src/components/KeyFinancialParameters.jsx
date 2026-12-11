@@ -457,6 +457,8 @@ export default function KeyFinancialParameters({
             : Promise.resolve(null);
 
         const p7 = getExecTwcTrend({
+            as_of_date: dateMeta.asOfDate,
+            as_on_date: dateMeta.asOfDate,
             months: 14,
             ...hierarchy,
         }).catch(() => null);

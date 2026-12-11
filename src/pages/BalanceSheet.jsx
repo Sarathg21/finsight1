@@ -635,10 +635,10 @@ function MultiSelect({ options = [], value, onChange, placeholder = 'All', style
               );
             })}
 
-            {/* Empty state when search yields no results */}
-            {q && visibleOptions.length === 0 && (
+            {/* Empty state when no options or search yields no results */}
+            {visibleOptions.length === 0 && (
               <div style={{ padding: '10px 12px', fontSize: '0.75rem', color: '#94a3b8', textAlign: 'center' }}>
-                No results for "{searchQuery}"
+                {q ? `No results for "${searchQuery}"` : 'No options available'}
               </div>
             )}
           </div>

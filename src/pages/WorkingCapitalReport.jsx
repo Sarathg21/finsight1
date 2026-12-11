@@ -14092,7 +14092,7 @@ const styles = {
         borderRadius: "var(--radius-lg)",
         padding: "12px 16px 10px",
         boxSizing: "border-box",
-        overflow: "hidden",
+        overflow: "visible",
         boxShadow: "var(--shadow-card)",
         transition: "box-shadow var(--tr-base), transform var(--tr-base)",
     },
@@ -14115,8 +14115,8 @@ const workingCapitalFilterResponsiveCss = `.wc-sales-page .wc-sales-kpis {
 }
 
 .wc-sales-page .wc-filter-grid {
-    grid-template-columns: 118px 118px 118px 118px 112px 130px 70px 60px !important;
-    gap: 10px 6px !important;
+    grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)) !important;
+    gap: 10px 8px !important;
     align-items: end !important;
 }
 
@@ -16841,11 +16841,16 @@ function MultiSelectField({
     showSelectedLabels = false,
 }) {
     const [open, setOpen] = useState(false);
+    const [alignRight, setAlignRight] = useState(false);
     const [query, setQuery] = useState("");
     const ref = useRef(null);
 
     useEffect(() => {
         if (!open) return;
+        const rect = ref.current?.getBoundingClientRect?.();
+        if (rect && typeof window !== "undefined") {
+            setAlignRight(rect.left + 230 > window.innerWidth - 16 && rect.right >= 230);
+        }
         const handler = (event) => {
             if (ref.current && !ref.current.contains(event.target)) {
                 setOpen(false);
@@ -16939,9 +16944,10 @@ function MultiSelectField({
                     style={{
                         position: "absolute",
                         top: "58px",
-                        left: 0,
-                        right: 0,
+                        left: alignRight ? "auto" : 0,
+                        right: alignRight ? 0 : "auto",
                         minWidth: "210px",
+                        maxWidth: "min(280px, calc(100vw - 32px))",
                         zIndex: 500,
                         background: "#FFFFFF",
                         border: "1px solid #E2E8F0",
@@ -17580,13 +17586,7 @@ function ModalCloseButton({ onClick }) {
         <button
             type="button"
             onClick={onClick}
-            onMouseEnter={(event) => {
-                setHover(true);
-                if (tooltip) {
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    setTooltipAnchor({ x: rect.left + rect.width / 2, y: rect.top });
-                }
-            }}
+            onMouseEnter={() => setHover(true)}
             onMouseLeave={() => setHover(false)}
             style={{
                 background: hover ? "#f1f5f9" : "none",
@@ -18764,9 +18764,9 @@ function ViewAllModal({
                     borderBottom: "1px solid #F1F5F9",
                     background: "#FAFBFC",
                     display: "flex",
-                    alignItems: "center",
-                    gap: 6,
-                    flexWrap: "nowrap",
+                    alignItems: "flex-end",
+                    gap: 8,
+                    flexWrap: "wrap",
                     overflow: "visible",
                     position: "relative",
                     zIndex: 20,
@@ -19865,7 +19865,9 @@ export default function WorkingCapitalReport() {
                 lazySectionRequestsRef.current.delete(requestKey);
                 if (active) setError(err?.response?.data?.detail || err?.message || "Unable to load hierarchy trend charts.");
             } finally {
-                if (active) {
+                if (!active) {
+                    lazySectionRequestsRef.current.delete(requestKey);
+                } else {
                     setHierarchyLoading(false);
                     setHierarchyLoaded(true);
                 }
@@ -19885,7 +19887,9 @@ export default function WorkingCapitalReport() {
                 lazySectionRequestsRef.current.delete(requestKey);
                 if (active) setError(err?.response?.data?.detail || err?.message || "Unable to load Cash Conversion Cycle details.");
             } finally {
-                if (active) {
+                if (!active) {
+                    lazySectionRequestsRef.current.delete(requestKey);
+                } else {
                     setCccSectionLoading(false);
                     setCccSectionLoaded(true);
                 }
@@ -19905,21 +19909,21 @@ export default function WorkingCapitalReport() {
                         observer.unobserve(entry.target);
                     }
                 });
-                // Start these below-the-fold requests earlier after a filter reset,
-                // while retaining independent lazy loading and parallel API calls.
-            }, { root: null, rootMargin: "900px 0px", threshold: 0.01 });
+            }, { root: null, rootMargin: "1200px 0px", threshold: 0 });
 
             if (hierarchySectionRef.current) observer.observe(hierarchySectionRef.current);
             if (cccSectionRef.current) observer.observe(cccSectionRef.current);
-        } else {
-            // Older/embedded browsers without IntersectionObserver still load
-            // the sections independently rather than leaving skeletons forever.
+        }
+
+        const fallbackTimer = setTimeout(() => {
+            if (!active) return;
             void loadHierarchy();
             void loadCcc();
-        }
+        }, 250);
 
         return () => {
             active = false;
+            clearTimeout(fallbackTimer);
             observer?.disconnect();
         };
     }, [appliedFilters, filterOptionsLoaded, loading]);
@@ -22273,7 +22277,7 @@ export default function WorkingCapitalReport() {
                 }
                 .wc-sales-page .wc-filter-grid {
                     display: grid !important;
-                    grid-template-columns: repeat(6, minmax(100px, 1fr)) auto auto !important;
+                    grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)) !important;
                     align-items: end !important;
                     gap: 9px 7px !important;
                     margin: 0 0 14px !important;
@@ -22762,11 +22766,11 @@ export default function WorkingCapitalReport() {
                 }
                 .wc-sales-page .wc-sales-kpis > .sales-style-kpi,
                 .wc-sales-page .wc-cycle-kpis > .sales-style-kpi {
-                    height: 100px !important;
-                    min-height: 100px !important;
-                    max-height: 100px !important;
+                    height: auto !important;
+                    min-height: 112px !important;
+                    max-height: none !important;
                     padding: 7px 9px !important;
-                    gap: 3px !important;
+                    gap: 4px !important;
                     box-sizing: border-box !important;
                     display: flex !important;
                     flex-direction: column !important;
@@ -22780,10 +22784,10 @@ export default function WorkingCapitalReport() {
                     display: flex !important;
                     align-items: center !important;
                     gap: 8px !important;
-                    height: 30px !important;
-                    min-height: 30px !important;
-                    max-height: 30px !important;
-                    flex: 0 0 30px !important;
+                    height: auto !important;
+                    min-height: 36px !important;
+                    max-height: none !important;
+                    flex: 0 0 auto !important;
                     min-width: 0 !important;
                 }
                 .wc-sales-page .sales-style-kpi .wc-kpi-icon {
@@ -22819,12 +22823,12 @@ export default function WorkingCapitalReport() {
                 .wc-sales-page .sales-style-kpi .wc-kpi-metric-line { font-size: 9px !important; }
                 .wc-sales-page .sales-style-kpi > div:last-child:not(:first-child) {
                     width: 100% !important;
-                    height: 42px !important;
-                    min-height: 42px !important;
-                    max-height: 42px !important;
-                    flex: 0 0 42px !important;
+                    height: auto !important;
+                    min-height: 40px !important;
+                    max-height: none !important;
+                    flex: 0 0 auto !important;
                     box-sizing: border-box !important;
-                    padding: 4px 8px !important;
+                    padding: 4px 7px !important;
                     margin: 0 !important;
                     border-radius: 9px !important;
                     background: rgba(255,255,255,.72) !important;
@@ -22835,13 +22839,13 @@ export default function WorkingCapitalReport() {
                     text-align: left !important;
                     gap: 2px !important;
                     font-size: 9px !important;
-                    line-height: 1.1 !important;
+                    line-height: 1.15 !important;
                 }
                 .wc-sales-page .sales-style-kpi > div:last-child:not(:first-child) > div {
                     display: flex !important;
-                    flex: 0 0 14px !important;
+                    flex: 0 0 auto !important;
                     min-height: 14px !important;
-                    height: 14px !important;
+                    height: auto !important;
                     width: 100% !important;
                     align-items: center !important;
                     justify-content: space-between !important;
@@ -23023,9 +23027,12 @@ export default function WorkingCapitalReport() {
                     grid-column: 1 !important;
                     justify-self: start !important;
                     width: 100% !important;
+                    min-width: 0 !important;
                     margin: 0 !important;
                     text-align: left !important;
                     white-space: nowrap !important;
+                    overflow: hidden !important;
+                    text-overflow: ellipsis !important;
                 }
                 #root .wc-sales-page .sales-style-kpi.sales-style-kpi .wc-kpi-comparison-panel-left > .wc-kpi-comparison-row-left > .wc-kpi-comparison-value-right {
                     grid-column: 2 !important;
@@ -23497,70 +23504,65 @@ export default function WorkingCapitalReport() {
                             aria-busy={cccSectionLoading}
                         >
                             {(cccSectionLoading || !cccSectionLoaded) ? (
-                                <>
-                                    <ChartPanelSkeleton title="Cash Conversion Cycle" />
-                                    <ChartPanelSkeleton title="Cash Conversion Cycle Trend" />
-                                </>
+                                <ChartPanelSkeleton title="Cash Conversion Cycle" />
                             ) : (
-                                <>
-                                    <CashConversionCycle
-                                        kpis={kpis}
-                                        cccPayload={ccc}
-                                        operationalDate={operationalDate}
-                                        filters={cccFilters || appliedFilters || filters}
-                                        cascadingFilterOptions={cccCascadingFilterOptions}
-                                        hasLegalGroupScope={hasLegalGroupScope}
-                                        hasLegalEntityScope={hasLegalEntityScope}
-                                        onUpdateFilter={updateCccFilter}
-                                        onApplyFilters={applyCccFilters}
-                                        onResetFilters={resetCccFilters}
-                                        filterApplying={cccFilterApplying}
-                                    />
-
-                                    <div className="wc-panel-animate" style={styles.panel}>
-                                        <div
-                                            style={{
-                                                display: "flex",
-                                                justifyContent: "space-between",
-                                                alignItems: "center",
-                                            }}
-                                        >
-                                            <h3
-                                                style={{
-                                                    ...styles.panelTitle,
-                                                    marginBottom: 0,
-                                                }}
-                                            >
-                                                Cash Conversion Cycle Trend (Days)
-                                            </h3>
-
-                                            <ActionMenu
-                                                items={[
-                                                    {
-                                                        key: "view-all",
-                                                        label: "🔎 View All",
-                                                        onClick: () => openViewAll("ccc"),
-                                                    },
-                                                    ...(canExportWorkingCapital ? [
-                                                        {
-                                                            key: "export-excel",
-                                                            label: "📊 Export Excel",
-                                                            onClick: () => handleExport("excel", "ccc", appliedFilters),
-                                                        },
-                                                        {
-                                                            key: "export-pdf",
-                                                            label: "📄 Export PDF",
-                                                            onClick: () => handleExport("pdf", "ccc", appliedFilters),
-                                                        },
-                                                    ] : []),
-                                                ]}
-                                            />
-                                        </div>
-
-                                        <CccTrendMini data={cccTrend} />
-                                    </div>
-                                </>
+                                <CashConversionCycle
+                                    kpis={kpis}
+                                    cccPayload={ccc}
+                                    operationalDate={operationalDate}
+                                    filters={cccFilters || appliedFilters || filters}
+                                    cascadingFilterOptions={cccCascadingFilterOptions}
+                                    hasLegalGroupScope={hasLegalGroupScope}
+                                    hasLegalEntityScope={hasLegalEntityScope}
+                                    onUpdateFilter={updateCccFilter}
+                                    onApplyFilters={applyCccFilters}
+                                    onResetFilters={resetCccFilters}
+                                    filterApplying={cccFilterApplying}
+                                />
                             )}
+
+                            <div className="wc-panel-animate" style={styles.panel}>
+                                <div
+                                    style={{
+                                        display: "flex",
+                                        justifyContent: "space-between",
+                                        alignItems: "center",
+                                    }}
+                                >
+                                    <h3
+                                        style={{
+                                            ...styles.panelTitle,
+                                            marginBottom: 0,
+                                        }}
+                                    >
+                                        Cash Conversion Cycle Trend (Days)
+                                    </h3>
+
+                                    <ActionMenu
+                                        items={[
+                                            {
+                                                key: "view-all",
+                                                label: "🔎 View All",
+                                                onClick: () => openViewAll("ccc"),
+                                            },
+                                            ...(canExportWorkingCapital ? [
+                                                {
+                                                    key: "export-excel",
+                                                    label: "📊 Export Excel",
+                                                    onClick: () => handleExport("excel", "ccc", appliedFilters),
+                                                },
+                                                {
+                                                    key: "export-pdf",
+                                                    label: "📄 Export PDF",
+                                                    onClick: () => handleExport("pdf", "ccc", appliedFilters),
+                                                },
+                                            ] : []),
+                                        ]}
+                                    />
+                                </div>
+
+                                <CccTrendMini data={cccTrend} />
+                            </div>
                         </div>
 
                     </>

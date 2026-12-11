@@ -232,6 +232,7 @@ export async function getExecTwcTrend(filters = {}, options = {}) {
     const { as_of_date, period_type, reporting_currency, report_cutoff_date, ...rest } = buildHierarchyParams(filters);
     return execGet('/trade-working-capital-trend', {
         months: 12,
+        ...(as_of_date ? { as_on_date: as_of_date } : {}),
         ...rest,
     }, options);
 }

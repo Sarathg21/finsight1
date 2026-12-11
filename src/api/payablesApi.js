@@ -76,6 +76,8 @@ function buildViewAllParams(filters = {}) {
     appendParam(params, "page_size", filters.page_size ?? 50);
     appendParam(params, "sort_by", filters.sort_by || "total_payables");
     appendParam(params, "sort_dir", filters.sort_dir || "desc");
+    appendParam(params, "aging_bucket", filters.aging_bucket);
+    appendParam(params, "balance_status", filters.balance_status);
     appendParam(params, "supplier_id", filters.supplier_id);
     appendParam(params, "source_currency", filters.source_currency);
     appendParam(params, "search", filters.search);
@@ -90,8 +92,14 @@ function buildExportParams(filters = {}) {
     appendParam(params, "aging_bucket", filters.aging_bucket);
     appendParam(params, "balance_status", filters.balance_status);
     appendParam(params, "supplier_id", filters.supplier_id);
+    appendParam(params, "supplier_name", filters.supplier_name);
     appendParam(params, "source_currency", filters.source_currency);
     appendParam(params, "search", filters.search);
+    appendParam(params, "section", filters.section ?? filters.report_section);
+    appendParam(params, "report_section", filters.report_section);
+    appendParam(params, "report_title", filters.report_title);
+    appendParam(params, "unit", filters.unit);
+    appendParam(params, "year", filters.year);
 
     return params;
 }
@@ -192,6 +200,7 @@ export async function exportPayablesPdf(filters = {}) {
         params: buildExportParams(filters),
         headers: getAuthHeaders(),
         responseType: "blob",
+        timeout: 120000,
     });
 }
 
@@ -236,6 +245,7 @@ export async function exportPayablesParentDivisionMonthOnMonthPdf(
             params,
             headers: getAuthHeaders(),
             responseType: "blob",
+            timeout: 120000,
         }
     );
 }

@@ -2822,12 +2822,27 @@ export default function MonthOnMonthOpexReport({
         };
     }, []);
 
+    const parentSyncKey = useMemo(() => JSON.stringify({
+        data,
+        periodName,
+        reportingCurrency,
+        hierarchyFilters,
+    }), [data, periodName, reportingCurrency, hierarchyFilters]);
+    const prevParentSyncKeyRef = useRef("");
+
     useEffect(() => {
-        if (mainFiltersInitializedRef.current) return;
+        if (mainFiltersInitializedRef.current && prevParentSyncKeyRef.current === parentSyncKey) return;
+        prevParentSyncKeyRef.current = parentSyncKey;
+        mainFiltersInitializedRef.current = true;
         setMainFilters(initialMainFilterState);
         setAppliedMainFilters(initialMainFilterState);
-        mainFiltersInitializedRef.current = true;
-    }, [initialMainFilterState]);
+        setFilteredMainData(null);
+        setMainFilterError("");
+        setExpandedRows({});
+        setCategoryDetails({});
+        setCategoryDetailLoading({});
+        setCategoryDetailError({});
+    }, [parentSyncKey, initialMainFilterState]);
 
     const resolvedMainFilterOptions = useMemo(() => {
         // Once the main page has received live options, an empty scoped API

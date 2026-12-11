@@ -2807,17 +2807,23 @@ const isOverheadAbsorptionCategory = (category) => {
 const sumNetCostRows = (rows, field) => {
     if (!Array.isArray(rows) || !rows.length) return null;
     const values = rows.map((row) => numberOrNull(row?.[field]));
-    if (values.some((value) => value == null)) return null;
-    const baseTotal = rows.reduce((sum, row, index) =>
-        sum + (isOverheadAbsorptionCategory(row?.category) ? 0 : values[index]), 0);
-    const absorptionDeduction = rows.reduce((sum, row, index) =>
-        sum + (isOverheadAbsorptionCategory(row?.category) ? Math.abs(values[index]) : 0), 0);
+    if (!values.some((value) => value != null)) return null;
+    const baseTotal = rows.reduce((sum, row, index) => {
+        const val = values[index];
+        return sum + (val == null || isOverheadAbsorptionCategory(row?.category) ? 0 : val);
+    }, 0);
+    const absorptionDeduction = rows.reduce((sum, row, index) => {
+        const val = values[index];
+        return sum + (val != null && isOverheadAbsorptionCategory(row?.category) ? Math.abs(val) : 0);
+    }, 0);
     return baseTotal - absorptionDeduction;
 };
 const sumRowsField = (rows, field) => {
     if (!Array.isArray(rows) || !rows.length) return null;
     const values = rows.map((row) => numberOrNull(row?.[field]));
-    return values.some((value) => value == null) ? null : values.reduce((sum, value) => sum + value, 0);
+    return values.some((value) => value != null)
+        ? values.reduce((sum, value) => sum + (value ?? 0), 0)
+        : null;
 };
 
 function unwrapApiResponse(response) {
@@ -3390,14 +3396,10 @@ function ManufacturingDirectCostTable({ filters }) {
         (r) => read(r, ["target_ytd", "ytd_target"]),
         (r) => read(r, ["variance_ytd", "variance_ytd_value"]),
     ];
-    const valueColor = (v, variance) => {
+    const valueColor = (v, variance, lowerIsBetter = true, status = null) => {
         const value = num(v);
-        // Only variance columns are color-coded: positive green, negative red,
-        // and zero/missing values neutral. Other table values retain their base color.
-        if (value != null && value < 0) return "#dc2626";
-        if (!variance) return "#334155";
-        if (value == null || value === 0) return "#64748b";
-        return value > 0 ? "#15803d" : "#dc2626";
+        if (!variance) return value != null && value < 0 ? "#dc2626" : "#334155";
+        return varianceColor(status, value, lowerIsBetter);
     };
 
     React.useEffect(() => {
@@ -3439,7 +3441,7 @@ function ManufacturingDirectCostTable({ filters }) {
                             <tr style={{ borderBottom: "1px solid #edf0f4", background: "#fff" }}>
                                 <td style={{ textAlign: "center", padding: "9px 3px", borderRight: "1px solid #edf0f4" }}><button type="button" onClick={() => onExpand(row, key)} aria-label={`${isOpen ? "Collapse" : "Expand"} ${category}`} style={{ border: 0, background: "transparent", padding: 0, cursor: "pointer", color: "#364152", fontSize: 16 }}>{isOpen ? "⌄" : "›"}</button></td>
                                 <td style={{ padding: "9px 8px", color: "#344054", borderRight: "1px solid #edf0f4", fontSize: 11, fontWeight: 800, textTransform: "uppercase", overflowWrap: "anywhere", lineHeight: 1.3 }}>{category}</td>
-                                {getters.map((get, i) => { const v = get(row); const isVariance = i === 2 || i === 5; const colorClass = !isVariance || num(v) == null || num(v) === 0 ? "mfg-variance-neutral" : num(v) > 0 ? "mfg-variance-positive" : "mfg-variance-negative"; return <td key={i} className={isVariance ? `mfg-variance-cell ${colorClass}` : undefined} style={{ padding: "9px 8px", textAlign: "right", color: valueColor(v, isVariance), fontWeight: isVariance ? 800 : 500, borderRight: "1px solid #edf0f4", whiteSpace: "nowrap" }}>{money(v)}</td>; })}
+                                {getters.map((get, i) => { const v = get(row); const isVariance = i === 2 || i === 5; const lowerIsBetter = !isOverheadAbsorptionCategory(category); const colorClass = !isVariance || num(v) == null || num(v) === 0 ? "mfg-variance-neutral" : (lowerIsBetter ? num(v) <= 0 : num(v) >= 0) ? "mfg-variance-positive" : "mfg-variance-negative"; return <td key={i} className={isVariance ? `mfg-variance-cell ${colorClass}` : undefined} style={{ padding: "9px 8px", textAlign: "right", color: valueColor(v, isVariance, lowerIsBetter), fontWeight: isVariance ? 800 : 500, borderRight: "1px solid #edf0f4", whiteSpace: "nowrap" }}>{money(v)}</td>; })}
                             </tr>
                             {isOpen && <tr style={{ background: "#fafbfd" }}><td colSpan={8} style={{ padding: 0 }}>
                                 {loadingDetails[category] ? <div style={{ padding: "12px 28px", color: "#64748b", fontSize: 11 }}>Loading account details…</div> : children.length ? <table className="cost-structure-table cost-detail-table mfg-direct-cost-table mfg-direct-cost-detail-table" style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed", fontSize: 12 }}>
@@ -3454,14 +3456,46 @@ function ManufacturingDirectCostTable({ filters }) {
                                         <td aria-hidden="true" style={{ padding: 0 }} />
                                         <td style={{ padding: "10px 10px", color: "#475569", fontWeight: 500, textAlign: "left", verticalAlign: "middle", whiteSpace: "nowrap" }}>{read(detail, ["account_code", "accountCode", "code", "account"]) ?? "—"}</td>
                                         <td title={read(detail, ["account_name", "accountName", "name", "particulars"]) ?? "—"} style={{ padding: "9px 10px", color: "#475569", fontWeight: 500, textAlign: "left", verticalAlign: "middle", whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word", lineHeight: 1.3 }}>{read(detail, ["account_name", "accountName", "name", "particulars"]) ?? "—"}</td>
-                                        {getters.map((get, j) => { const v = get(detail); const isVariance = j === 2 || j === 5; const colorClass = !isVariance || num(v) == null || num(v) === 0 ? "mfg-variance-neutral" : num(v) > 0 ? "mfg-variance-positive" : "mfg-variance-negative"; return <td key={j} className={isVariance ? `mfg-variance-cell ${colorClass}` : undefined} style={{ padding: "10px 8px", textAlign: "right", verticalAlign: "middle", fontWeight: isVariance ? 800 : 500, whiteSpace: "nowrap", color: valueColor(v, isVariance) }}>{money(v)}</td>; })}
+                                        {getters.map((get, j) => { const v = get(detail); const isVariance = j === 2 || j === 5; const lowerIsBetter = !isOverheadAbsorptionCategory(category); const colorClass = !isVariance || num(v) == null || num(v) === 0 ? "mfg-variance-neutral" : (lowerIsBetter ? num(v) <= 0 : num(v) >= 0) ? "mfg-variance-positive" : "mfg-variance-negative"; return <td key={j} className={isVariance ? `mfg-variance-cell ${colorClass}` : undefined} style={{ padding: "10px 8px", textAlign: "right", verticalAlign: "middle", fontWeight: isVariance ? 800 : 500, whiteSpace: "nowrap", color: valueColor(v, isVariance, lowerIsBetter) }}>{money(v)}</td>; })}
                                     </tr>)}</tbody>
                                 </table> : <div style={{ padding: "12px 28px", color: "#94a3b8", fontSize: 11 }}>No account details returned by backend.</div>}
                             </td></tr>}
                         </React.Fragment>;
                     })}
                     {!loading && !rows.length && !error && <tr><td colSpan={8} style={{ padding: 30, textAlign: "center", color: "#94a3b8" }}>No data available</td></tr>}
-                    {!!rows.length && <tr style={{ background: "#f1f5f9", fontWeight: 800 }}><td /><td style={{ padding: "9px 8px", color: "#182338" }}>Total Cost of Sales</td>{getters.map((get, i) => { const vals = rows.map((r) => num(get(r))).filter((v) => v != null); const total = vals.length ? vals.reduce((a, b) => a + b, 0) : null; const isVariance = i === 2 || i === 5; const colorClass = !isVariance || total == null || total === 0 ? "mfg-variance-neutral" : total > 0 ? "mfg-variance-positive" : "mfg-variance-negative"; return <td key={i} className={isVariance ? `mfg-variance-cell ${colorClass}` : undefined} style={{ padding: "9px 8px", textAlign: "right", color: valueColor(total, isVariance), fontWeight: 800 }}>{money(total)}</td>; })}</tr>}
+                    {!!rows.length && (() => {
+                        const calcDirectTotal = (getIdx) => {
+                            const getter = getters[getIdx];
+                            const vals = rows.map((r) => ({ cat: label(r), val: num(getter(r)) }));
+                            if (!vals.some((entry) => entry.val != null)) return null;
+                            const base = vals.reduce((s, e) => s + (e.val == null || isOverheadAbsorptionCategory(e.cat) ? 0 : e.val), 0);
+                            const absorbed = vals.reduce((s, e) => s + (e.val != null && isOverheadAbsorptionCategory(e.cat) ? Math.abs(e.val) : 0), 0);
+                            return base - absorbed;
+                        };
+                        const actualPtdTotal = calcDirectTotal(0);
+                        const targetPtdTotal = calcDirectTotal(1);
+                        const actualYtdTotal = calcDirectTotal(3);
+                        const targetYtdTotal = calcDirectTotal(4);
+                        const totalsByCol = [
+                            actualPtdTotal,
+                            targetPtdTotal,
+                            actualPtdTotal != null && targetPtdTotal != null ? actualPtdTotal - targetPtdTotal : calcDirectTotal(2),
+                            actualYtdTotal,
+                            targetYtdTotal,
+                            actualYtdTotal != null && targetYtdTotal != null ? actualYtdTotal - targetYtdTotal : calcDirectTotal(5),
+                        ];
+                        return (
+                            <tr style={{ background: "#f1f5f9", fontWeight: 800 }}>
+                                <td />
+                                <td style={{ padding: "9px 8px", color: "#182338" }}>Total Cost of Sales</td>
+                                {totalsByCol.map((total, i) => {
+                                    const isVariance = i === 2 || i === 5;
+                                    const colorClass = !isVariance || total == null || total === 0 ? "mfg-variance-neutral" : total <= 0 ? "mfg-variance-positive" : "mfg-variance-negative";
+                                    return <td key={i} className={isVariance ? `mfg-variance-cell ${colorClass}` : undefined} style={{ padding: "9px 8px", textAlign: "right", color: valueColor(total, isVariance, true), fontWeight: 800 }}>{money(total)}</td>;
+                                })}
+                            </tr>
+                        );
+                    })()}
                 </tbody>
             </table>
         </div>
@@ -3929,7 +3963,7 @@ export default function ManufacturingCostDashboard() {
 
     // Frontend-only KPI exports include the same temporary zero/—/pending treatment.
     // Existing server-backed drill-down, trend, and category exports remain untouched.
-    const exportKpiSummary = (format) => {
+    const exportKpiSummary = async (format) => {
         const rows = kpis.map((item) => ({
             Period: item.period === "PTD" ? "MTD" : item.period,
             Metric: item.label,
@@ -3954,14 +3988,31 @@ export default function ManufacturingCostDashboard() {
             window.setTimeout(() => URL.revokeObjectURL(url), 1000);
             return;
         }
-        const printWindow = window.open("", "_blank", "width=1000,height=700");
-        if (!printWindow) {
-            setDetailError("Please allow pop-ups to export the KPI summary as PDF.");
-            return;
+        try {
+            const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+                import("jspdf"),
+                import("jspdf-autotable"),
+            ]);
+            const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+            doc.setFontSize(14);
+            doc.setTextColor(23, 59, 104);
+            doc.text("Manufacturing KPI Summary", 36, 36);
+            doc.setFontSize(9.5);
+            doc.setTextColor(100, 116, 139);
+            doc.text(`Period: ${appliedFilters.period || "—"} | Currency: ${appliedFilters.currency || "AED"}`, 36, 54);
+            autoTable(doc, {
+                startY: 68,
+                head: [columns],
+                body: rows.map((row) => columns.map((column) => String(row[column] ?? "—"))),
+                styles: { fontSize: 8.5, cellPadding: 6 },
+                headStyles: { fillColor: [23, 59, 104], textColor: 255, fontStyle: "bold" },
+                alternateRowStyles: { fillColor: [248, 250, 252] },
+            });
+            doc.save(`${filenameBase}.pdf`);
+        } catch (err) {
+            console.error("[Manufacturing Cost] KPI PDF export failed", err);
+            setDetailError("Unable to generate the Manufacturing KPI Summary PDF.");
         }
-        const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
-        printWindow.document.write(`<!doctype html><html><head><title>${filenameBase}</title><style>body{font:12px Arial,sans-serif;padding:24px;color:#173b68}h2{margin:0 0 6px}p{color:#64748b}table{width:100%;border-collapse:collapse;margin-top:18px}th,td{border:1px solid #dbe3ef;padding:9px;text-align:left}th{background:#f1f5f9} .note{color:#92400e;font-weight:700}</style></head><body><h2>Manufacturing KPI Summary</h2><p>Period: ${escapeHtml(appliedFilters.period)} | Currency: ${escapeHtml(appliedFilters.currency || "AED")}</p><table><thead><tr>${columns.map((column) => `<th>${escapeHtml(column)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr>${columns.map((column) => `<td class="${column === "Note" && row.Note ? "note" : ""}">${escapeHtml(row[column])}</td>`).join("")}</tr>`).join("")}</tbody></table><script>window.onload=()=>window.print();</script></body></html>`);
-        printWindow.document.close();
     };
 
     // The dashboard endpoint's monthly section is the authoritative Jan-to-selected-month
@@ -4434,7 +4485,8 @@ export default function ManufacturingCostDashboard() {
     };
     const filterActionStyle = { height: 32, padding: "0 14px", borderRadius: 7, fontSize: 11, fontWeight: 750, cursor: "pointer", whiteSpace: "nowrap" };
     const panelButton = { border: "1px solid #dbe3ef", background: "#fff", color: COLORS.navy, borderRadius: 7, padding: "5px 9px", fontSize: 10.5, fontWeight: 750, cursor: "pointer" };
-    const unitLabel = viewAllUnit === "aed" ? "AED" : "AED Millions";
+    const activeViewCurrency = viewAllFilters.currency || appliedFilters.currency || "AED";
+    const unitLabel = viewAllUnit === "aed" ? activeViewCurrency : `${activeViewCurrency} Millions`;
     const productionOverheadMonths = Array.from(new Set(viewAllRows[0]?.monthColumns || []));
     const viewAllHeaders = viewAll === "monthly-trend"
         ? ["Month", "Material Actual", "Material Target", "Material Variance", "Labour Actual", "Labour Target", "Labour Variance", "MFG EXP ACTUAL", "MFG EXP TARGET", "MFG EXP VARIANCE"]
@@ -5226,7 +5278,7 @@ export default function ManufacturingCostDashboard() {
 
                 <ManufacturingDirectCostTable filters={appliedFilters} />
 
-                <Panel title="Manufacturing Cost Drill-Down" subtitle="Actual, target and variance by cost category" className="mfg-drilldown-panel" action={<div style={{ display: "flex", alignItems: "center", gap: 7 }}><div role="group" aria-label="Manufacturing drill-down amount unit" style={{ display: "inline-flex", alignItems: "center", padding: 3, gap: 2, border: "1px solid #dbe3ef", borderRadius: 8, background: "#f1f5f9" }}><button type="button" onClick={() => setDrilldownUnit("aed")} aria-pressed={drilldownUnit === "aed"} style={{ border: 0, borderRadius: 6, padding: "5px 9px", background: drilldownUnit === "aed" ? "#0B2E6F" : "transparent", color: drilldownUnit === "aed" ? "#fff" : "#0B2E6F", fontSize: 10.5, fontWeight: 800, cursor: "pointer" }}>AED</button><button type="button" onClick={() => setDrilldownUnit("millions")} aria-pressed={drilldownUnit === "millions"} style={{ border: 0, borderRadius: 6, padding: "5px 9px", background: drilldownUnit === "millions" ? "#0B2E6F" : "transparent", color: drilldownUnit === "millions" ? "#fff" : "#0B2E6F", fontSize: 10.5, fontWeight: 800, cursor: "pointer" }}>AED Million</button></div><button type="button" onClick={() => setDrilldownCollapsed((collapsed) => !collapsed)} style={{ ...panelButton, height: 30, padding: "0 10px", color: "#0B2E6F", borderColor: "#0B2E6F", whiteSpace: "nowrap" }}>{drilldownCollapsed ? "⌄ Expand" : "⌃ Collapse"}</button><div className="mfg-menu-container" style={{ position: "relative" }}><button className="mfg-action" aria-label="Manufacturing drill-down options" title="More options" style={{ ...panelButton, width: 32, height: 30, padding: 0, fontSize: 19, lineHeight: 1 }} onClick={() => setDrillMenuOpen((v) => !v)}><MoreVertical size={17} strokeWidth={1.8} /></button>{drillMenuOpen && <div style={{ position: "absolute", right: 0, top: 35, zIndex: 50, width: 170, background: "#fff", border: `1px solid ${COLORS.border}`, borderRadius: 9, boxShadow: "0 10px 26px rgba(15,23,42,.16)", overflow: "hidden" }}><button onClick={() => { openViewAll("category-breakdown"); setDrillMenuOpen(false); }} style={{ display: "block", width: "100%", padding: "9px 11px", textAlign: "left", background: "#fff", border: 0, fontSize: 12, fontWeight: 800, cursor: "pointer", color: "#334155" }}>🔎 View All</button><button onClick={() => { exportReport("excel", "category-breakdown"); setDrillMenuOpen(false); }} style={{ display: "block", width: "100%", padding: "9px 11px", textAlign: "left", background: "#fff", border: 0, borderTop: "1px solid #f1f5f9", fontSize: 12, fontWeight: 800, cursor: "pointer" }}>📊 Export Excel</button><button onClick={() => { exportReport("pdf", "category-breakdown"); setDrillMenuOpen(false); }} style={{ display: "block", width: "100%", padding: "9px 11px", textAlign: "left", background: "#fff", border: 0, borderTop: "1px solid #f1f5f9", fontSize: 12, fontWeight: 800, cursor: "pointer" }}>📄 Export PDF</button></div>}</div></div>}>
+                <Panel title="Manufacturing Cost Drill-Down" subtitle="Actual, target and variance by cost category" className="mfg-drilldown-panel" action={<div style={{ display: "flex", alignItems: "center", gap: 7 }}><div role="group" aria-label="Manufacturing drill-down amount unit" style={{ display: "inline-flex", alignItems: "center", padding: 3, gap: 2, border: "1px solid #dbe3ef", borderRadius: 8, background: "#f1f5f9" }}><button type="button" onClick={() => setDrilldownUnit("aed")} aria-pressed={drilldownUnit === "aed"} style={{ border: 0, borderRadius: 6, padding: "5px 9px", background: drilldownUnit === "aed" ? "#0B2E6F" : "transparent", color: drilldownUnit === "aed" ? "#fff" : "#0B2E6F", fontSize: 10.5, fontWeight: 800, cursor: "pointer" }}>{appliedFilters.currency || "AED"}</button><button type="button" onClick={() => setDrilldownUnit("millions")} aria-pressed={drilldownUnit === "millions"} style={{ border: 0, borderRadius: 6, padding: "5px 9px", background: drilldownUnit === "millions" ? "#0B2E6F" : "transparent", color: drilldownUnit === "millions" ? "#fff" : "#0B2E6F", fontSize: 10.5, fontWeight: 800, cursor: "pointer" }}>{appliedFilters.currency || "AED"} Million</button></div><button type="button" onClick={() => setDrilldownCollapsed((collapsed) => !collapsed)} style={{ ...panelButton, height: 30, padding: "0 10px", color: "#0B2E6F", borderColor: "#0B2E6F", whiteSpace: "nowrap" }}>{drilldownCollapsed ? "⌄ Expand" : "⌃ Collapse"}</button><div className="mfg-menu-container" style={{ position: "relative" }}><button className="mfg-action" aria-label="Manufacturing drill-down options" title="More options" style={{ ...panelButton, width: 32, height: 30, padding: 0, fontSize: 19, lineHeight: 1 }} onClick={() => setDrillMenuOpen((v) => !v)}><MoreVertical size={17} strokeWidth={1.8} /></button>{drillMenuOpen && <div style={{ position: "absolute", right: 0, top: 35, zIndex: 50, width: 170, background: "#fff", border: `1px solid ${COLORS.border}`, borderRadius: 9, boxShadow: "0 10px 26px rgba(15,23,42,.16)", overflow: "hidden" }}><button onClick={() => { openViewAll("category-breakdown"); setDrillMenuOpen(false); }} style={{ display: "block", width: "100%", padding: "9px 11px", textAlign: "left", background: "#fff", border: 0, fontSize: 12, fontWeight: 800, cursor: "pointer", color: "#334155" }}>🔎 View All</button><button onClick={() => { exportReport("excel", "category-breakdown"); setDrillMenuOpen(false); }} style={{ display: "block", width: "100%", padding: "9px 11px", textAlign: "left", background: "#fff", border: 0, borderTop: "1px solid #f1f5f9", fontSize: 12, fontWeight: 800, cursor: "pointer" }}>📊 Export Excel</button><button onClick={() => { exportReport("pdf", "category-breakdown"); setDrillMenuOpen(false); }} style={{ display: "block", width: "100%", padding: "9px 11px", textAlign: "left", background: "#fff", border: 0, borderTop: "1px solid #f1f5f9", fontSize: 12, fontWeight: 800, cursor: "pointer" }}>📄 Export PDF</button></div>}</div></div>}>
                     {!drilldownCollapsed && <div style={{ overflowX: "auto" }}>
                         <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0, fontSize: 12, minWidth: 650 }}>
                             <thead><tr>{["COST CATEGORY", "ACTUAL MTD", "TARGET MTD", "VARIANCE MTD", "ACTUAL YTD", "TARGET YTD", "VARIANCE YTD"].map((h, i) => <th key={h} style={{ textAlign: i === 0 ? "left" : "right", padding: "10px 9px", color: "#1e40af", fontSize: 11, fontWeight: 850, textTransform: "uppercase", letterSpacing: ".025em", lineHeight: 1.25, background: "#ffffff", borderBottom: "2px solid #dbe3ef", whiteSpace: "normal" }}>{h}</th>)}</tr></thead>
@@ -5353,7 +5405,7 @@ export default function ManufacturingCostDashboard() {
                     </div>
                     <div className="no-print" style={{ padding: "10px 16px", display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap", borderBottom: `1px solid ${COLORS.border}`, background: "#f8fafc" }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap", fontSize: 11, color: COLORS.muted }}>
-                            <><div role="group" aria-label="View All amount unit" style={{ display: "inline-flex", padding: 3, gap: 2, border: "1px solid #dbe3ef", borderRadius: 8, background: "#f1f5f9" }}><button type="button" onClick={() => setViewAllUnit("aed")} aria-pressed={viewAllUnit === "aed"} style={{ border: 0, borderRadius: 6, padding: "5px 9px", background: viewAllUnit === "aed" ? "#5B3FE4" : "transparent", color: viewAllUnit === "aed" ? "#fff" : "#475569", fontSize: 10.5, fontWeight: 800, cursor: "pointer" }}>AED</button><button type="button" onClick={() => setViewAllUnit("millions")} aria-pressed={viewAllUnit === "millions"} style={{ border: 0, borderRadius: 6, padding: "5px 9px", background: viewAllUnit === "millions" ? "#5B3FE4" : "transparent", color: viewAllUnit === "millions" ? "#fff" : "#475569", fontSize: 10.5, fontWeight: 800, cursor: "pointer" }}>AED Million</button></div></>
+                            <><div role="group" aria-label="View All amount unit" style={{ display: "inline-flex", padding: 3, gap: 2, border: "1px solid #dbe3ef", borderRadius: 8, background: "#f1f5f9" }}><button type="button" onClick={() => setViewAllUnit("aed")} aria-pressed={viewAllUnit === "aed"} style={{ border: 0, borderRadius: 6, padding: "5px 9px", background: viewAllUnit === "aed" ? "#5B3FE4" : "transparent", color: viewAllUnit === "aed" ? "#fff" : "#475569", fontSize: 10.5, fontWeight: 800, cursor: "pointer" }}>{activeViewCurrency}</button><button type="button" onClick={() => setViewAllUnit("millions")} aria-pressed={viewAllUnit === "millions"} style={{ border: 0, borderRadius: 6, padding: "5px 9px", background: viewAllUnit === "millions" ? "#5B3FE4" : "transparent", color: viewAllUnit === "millions" ? "#fff" : "#475569", fontSize: 10.5, fontWeight: 800, cursor: "pointer" }}>{activeViewCurrency} Million</button></div></>
                             <ExportButtons onExcel={() => exportReport("excel", viewAll || "category-breakdown", viewAllFilters)} onPdf={() => exportReport("pdf", viewAll || "category-breakdown", viewAllFilters)} />
                         </div>
                     </div>
@@ -5366,13 +5418,24 @@ export default function ManufacturingCostDashboard() {
                                 const numericColumn = i >= firstNumericColumn;
                                 return <th key={h} className={i === 0 ? "mfg-sticky-first-col" : undefined} scope="col" title={h} style={{ position: "sticky", top: 0, left: i === 0 ? 0 : undefined, zIndex: i === 0 ? 7 : 3, background: "#f1f5f9", color: "#061b49", textAlign: numericColumn ? "right" : "left", padding: "11px 9px", borderBottom: "2px solid #dbe3ef", whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "normal", textTransform: "uppercase", letterSpacing: ".025em", fontWeight: 850, lineHeight: 1.25, fontVariantNumeric: "tabular-nums", minWidth: viewAll === "production-overhead-monthly" && i === 0 ? 190 : undefined, maxWidth: viewAll === "production-overhead-monthly" && i === 0 ? 220 : undefined }}>{h}</th>;
                             })}</tr></thead>
-                            <tbody>{pagedViewAllRows.map((r, idx) => <tr className="mfg-row" key={`${first(r.raw, ["legal_entity_id", "legal_entity_code"], r.legalEntity || "")}-${first(r.raw, ["parent_division_id", "parent_division_code"], r.parentDivision || "")}-${first(r.raw, ["subdivision_id", "subdivision_code"], r.subDivision || "")}-${first(r.raw, ["source_code", "source_id", "category_id"], r.category || "")}-${r.accountCode || ""}-${r.accountName || ""}-${idx}`} style={{ background: idx % 2 ? "#f8fafc" : "#fff" }}>{viewAll === "category-breakdown" ? <>{[r.legalEntity, r.parentDivision, r.subDivision, r.category].map((v, i) => <td key={`breakdown-${i}`} title={v} style={{ padding: "10px 9px", textAlign: "left", verticalAlign: "top", borderBottom: "1px solid #e2e8f0", whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "normal", minWidth: i === 0 ? 145 : i === 1 ? 145 : i === 2 ? 135 : 150, maxWidth: i < 3 ? 210 : 260, lineHeight: 1.4, color: i === 3 ? COLORS.navy : "#475569", fontWeight: i === 3 ? 750 : 500 }}>{v || "—"}</td>)}</> : viewAll === "category-detail" ? <>{[r.legalEntity, r.parentDivision, r.subDivision, r.accountCode, r.accountName].map((v, i) => <td key={`detail-${i}`} title={v} style={{ padding: "10px 9px", textAlign: "left", verticalAlign: "top", borderBottom: "1px solid #e2e8f0", whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "normal", minWidth: i === 0 ? 145 : i === 1 ? 145 : i === 2 ? 135 : i === 3 ? 105 : 180, maxWidth: i < 3 ? 210 : 280, lineHeight: 1.4, color: i >= 3 ? COLORS.navy : "#475569", fontWeight: i >= 3 ? 650 : 500 }}>{v || "—"}</td>)}</> : viewAll === "production-overhead-monthly" ? <td className="mfg-sticky-first-col" title={r.dimension || "—"} style={{ padding: "10px 9px", textAlign: "left", verticalAlign: "middle", fontWeight: 750, background: idx % 2 ? "#f8fafc" : "#fff", borderBottom: "1px solid #e2e8f0", whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "normal", lineHeight: 1.35, minWidth: 190, maxWidth: 220 }}>{r.dimension || r.category || "—"}</td> : <td style={{ padding: "10px 9px", fontWeight: 750, borderBottom: "1px solid #e2e8f0", whiteSpace: "nowrap" }}>{r.category}</td>}{(viewAll === "monthly-trend" ? [r.actualPtd, r.targetPtd, r.variancePtd, r.actualYtd, r.targetYtd, r.varianceYtd, r.overheadActual, r.overheadTarget, r.overheadVariance] : viewAll === "production-overhead-monthly" ? [...productionOverheadMonths.map((month) => r[`month__${month}`]), r.actualPtd, r.targetPtd, r.variancePtd, r.actualPtd != null && r.targetPtd != null && r.targetPtd !== 0 ? (r.variancePtd / Math.abs(r.targetPtd)) * 100 : null] : [r.actualPtd, r.targetPtd, r.variancePtd, r.actualYtd, r.targetYtd, r.varianceYtd]).map((v, i) => <td key={i} style={{
-                                padding: "10px 9px", textAlign: "right", borderBottom: "1px solid #e2e8f0", whiteSpace: "nowrap", color: numberOrNull(v) != null && Number(v) < 0
-                                    ? "#dc2626"
-                                    : (viewAll === "monthly-trend" ? [2, 5, 8].includes(i) : viewAll === "production-overhead-monthly" ? i >= productionOverheadMonths.length + 2 : [2, 5].includes(i))
-                                        ? (v == null || Number(v) === 0 ? "#64748b" : "#15803d")
-                                        : "#334155", fontWeight: viewAll === "production-overhead-monthly" ? (i >= productionOverheadMonths.length + 2 ? 750 : 500) : (viewAll === "monthly-trend" ? [2, 5, 8].includes(i) : [2, 5].includes(i)) ? 750 : 500
-                            }}>{viewAll === "production-overhead-monthly" && i === productionOverheadMonths.length + 3 ? (v == null ? "—" : `${Number(v).toFixed(1)}%`) : formatViewAllValue(v, viewAll, viewAllUnit)}</td>)}</tr>)}</tbody>
+                            <tbody>{pagedViewAllRows.map((r, idx) => <tr className="mfg-row" key={`${first(r.raw, ["legal_entity_id", "legal_entity_code"], r.legalEntity || "")}-${first(r.raw, ["parent_division_id", "parent_division_code"], r.parentDivision || "")}-${first(r.raw, ["subdivision_id", "subdivision_code"], r.subDivision || "")}-${first(r.raw, ["source_code", "source_id", "category_id"], r.category || "")}-${r.accountCode || ""}-${r.accountName || ""}-${idx}`} style={{ background: idx % 2 ? "#f8fafc" : "#fff" }}>{viewAll === "category-breakdown" ? <>{[r.legalEntity, r.parentDivision, r.subDivision, r.category].map((v, i) => <td key={`breakdown-${i}`} title={v} style={{ padding: "10px 9px", textAlign: "left", verticalAlign: "top", borderBottom: "1px solid #e2e8f0", whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "normal", minWidth: i === 0 ? 145 : i === 1 ? 145 : i === 2 ? 135 : 150, maxWidth: i < 3 ? 210 : 260, lineHeight: 1.4, color: i === 3 ? COLORS.navy : "#475569", fontWeight: i === 3 ? 750 : 500 }}>{v || "—"}</td>)}</> : viewAll === "category-detail" ? <>{[r.legalEntity, r.parentDivision, r.subDivision, r.accountCode, r.accountName].map((v, i) => <td key={`detail-${i}`} title={v} style={{ padding: "10px 9px", textAlign: "left", verticalAlign: "top", borderBottom: "1px solid #e2e8f0", whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "normal", minWidth: i === 0 ? 145 : i === 1 ? 145 : i === 2 ? 135 : i === 3 ? 105 : 180, maxWidth: i < 3 ? 210 : 280, lineHeight: 1.4, color: i >= 3 ? COLORS.navy : "#475569", fontWeight: i >= 3 ? 650 : 500 }}>{v || "—"}</td>)}</> : viewAll === "production-overhead-monthly" ? <td className="mfg-sticky-first-col" title={r.dimension || "—"} style={{ padding: "10px 9px", textAlign: "left", verticalAlign: "middle", fontWeight: 750, background: idx % 2 ? "#f8fafc" : "#fff", borderBottom: "1px solid #e2e8f0", whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "normal", lineHeight: 1.35, minWidth: 190, maxWidth: 220 }}>{r.dimension || r.category || "—"}</td> : <td style={{ padding: "10px 9px", fontWeight: 750, borderBottom: "1px solid #e2e8f0", whiteSpace: "nowrap" }}>{r.category}</td>}{(viewAll === "monthly-trend" ? [r.actualPtd, r.targetPtd, r.variancePtd, r.actualYtd, r.targetYtd, r.varianceYtd, r.overheadActual, r.overheadTarget, r.overheadVariance] : viewAll === "production-overhead-monthly" ? [...productionOverheadMonths.map((month) => r[`month__${month}`]), r.actualPtd, r.targetPtd, r.variancePtd, r.actualPtd != null && r.targetPtd != null && r.targetPtd !== 0 ? (r.variancePtd / Math.abs(r.targetPtd)) * 100 : null] : [r.actualPtd, r.targetPtd, r.variancePtd, r.actualYtd, r.targetYtd, r.varianceYtd]).map((v, i) => {
+                                const isVariance = viewAll === "monthly-trend"
+                                    ? [2, 5, 8].includes(i)
+                                    : viewAll === "production-overhead-monthly"
+                                        ? i >= productionOverheadMonths.length + 2
+                                        : [2, 5].includes(i);
+                                const lowerIsBetter = !isOverheadAbsorptionCategory(r.category);
+                                const status = isVariance && (viewAll === "category-breakdown" || viewAll === "category-detail")
+                                    ? (i === 2 ? r.varianceStatusPtd : r.varianceStatusYtd)
+                                    : null;
+                                const cellColor = isVariance
+                                    ? varianceColor(status, numberOrNull(v), lowerIsBetter)
+                                    : numericTextColor(v, "#334155");
+                                return <td key={i} style={{
+                                    padding: "10px 9px", textAlign: "right", borderBottom: "1px solid #e2e8f0", whiteSpace: "nowrap", color: cellColor,
+                                    fontWeight: isVariance ? 750 : 500,
+                                }}>{viewAll === "production-overhead-monthly" && i === productionOverheadMonths.length + 3 ? (v == null ? "—" : `${Number(v).toFixed(1)}%`) : formatViewAllValue(v, viewAll, viewAllUnit)}</td>;
+                            })}</tr>)}</tbody>
                             {viewAll === "monthly-trend" && <tfoot><tr>
                                 {monthlyTrendTotalRow.map((value, index) => <td key={`monthly-trend-total-${index}`} className={index === 0 ? "mfg-sticky-first-col" : undefined} style={{ position: "sticky", bottom: 0, left: index === 0 ? 0 : undefined, zIndex: index === 0 ? 8 : 6, background: "#e8eef8", borderTop: "2px solid #94a3b8", boxShadow: "0 -3px 8px rgba(15,23,42,.06)", padding: "10px 9px", textAlign: index ? "right" : "left", fontWeight: 900, color: index === 0 ? COLORS.navy : numberOrNull(value) != null && Number(value) < 0 ? "#dc2626" : [3, 6, 9].includes(index) ? (value == null || Number(value) === 0 ? "#64748b" : "#15803d") : COLORS.navy, whiteSpace: "nowrap" }}>
                                     {index === 0 ? value : value == null ? "—" : formatViewAllValue(value, viewAll, viewAllUnit)}
@@ -5398,7 +5461,7 @@ export default function ManufacturingCostDashboard() {
                                     const value = numberOrNull(first(viewAllFooterTotals?.ytd, [key, `${key}_reporting_currency`, `${key}_amount`]));
                                     return value == null ? null : value;
                                 })
-                            ].map((v, i) => <td key={i} className={i === 0 ? "mfg-sticky-first-col" : undefined} style={{ position: "sticky", bottom: 0, left: i === 0 ? 0 : undefined, zIndex: i === 0 ? 8 : 6, background: "#f1f5f9", borderTop: "2px solid #cbd5e1", padding: "11px 9px", textAlign: i ? "right" : "left", fontWeight: 900, color: numberOrNull(v) != null && Number(v) < 0 ? "#dc2626" : i === 3 || i === 6 ? (v == null || Number(v) === 0 ? "#64748b" : "#15803d") : COLORS.navy, whiteSpace: "nowrap" }}>{i === 0 ? v : v == null ? "—" : formatViewAllValue(v, viewAll, viewAllUnit)}</td>)}</tr></tfoot>}
+                            ].map((v, i) => <td key={i} className={i === 0 ? "mfg-sticky-first-col" : undefined} style={{ position: "sticky", bottom: 0, left: i === 0 ? 0 : undefined, zIndex: i === 0 ? 8 : 6, background: "#f1f5f9", borderTop: "2px solid #cbd5e1", padding: "11px 9px", textAlign: i ? "right" : "left", fontWeight: 900, color: i === 0 ? COLORS.navy : (i === 3 || i === 6) ? varianceColor(null, numberOrNull(v), true) : numericTextColor(v, COLORS.navy), whiteSpace: "nowrap" }}>{i === 0 ? v : v == null ? "—" : formatViewAllValue(v, viewAll, viewAllUnit)}</td>)}</tr></tfoot>}
                         </table>
                     </div>
                     <div style={{ padding: "9px 18px", borderTop: `1px solid ${COLORS.border}`, background: "#f8fafc", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", fontSize: 11, color: COLORS.muted }}>

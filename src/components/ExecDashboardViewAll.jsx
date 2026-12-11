@@ -2408,11 +2408,14 @@ function RevenueByRegion({ filters = {}, currency = 'AED' }) {
   const [draftFromDate,     setDraftFromDate]     = useState(defaultInitialFromDate);
   const [draftToDate,       setDraftToDate]       = useState(defaultInitialDate);
 
+  const revReqIdRef = useRef(0);
+
   // Applied filter state
   const [appliedRegionalFilters, setAppliedRegionalFilters] = useState({
     as_of_date: defaultInitialDate,
     as_on_date: defaultInitialDate,
-    reporting_currency: currency,
+    period_type: filters.period_type || 'PTD',
+    reporting_currency: filters.reporting_currency || currency || 'AED',
     legal_group_id: filters.legal_group_id || undefined,
     legal_entity_id: filters.legal_entity_id || undefined,
     parent_division_id: filters.parent_division_id || undefined,
@@ -2443,7 +2446,8 @@ function RevenueByRegion({ filters = {}, currency = 'AED' }) {
     setAppliedRegionalFilters({
       as_of_date: defaultDate,
       as_on_date: defaultDate,
-      reporting_currency: currency,
+      period_type: filters.period_type || 'PTD',
+      reporting_currency: filters.reporting_currency || currency || 'AED',
       legal_group_id: filters.legal_group_id || undefined,
       legal_entity_id: filters.legal_entity_id || undefined,
       parent_division_id: filters.parent_division_id || undefined,
@@ -2464,12 +2468,14 @@ function RevenueByRegion({ filters = {}, currency = 'AED' }) {
   // Fetch data
   useEffect(() => {
     let cancelled = false;
+    const reqId = ++revReqIdRef.current;
     setLoading(true);
     setError(null);
+    setRows([]);
 
     getExecRevenueByRegion(appliedRegionalFilters)
       .then(payload => {
-        if (cancelled) return;
+        if (cancelled || reqId !== revReqIdRef.current) return;
         const raw = getRows(payload);
         if (!raw.length) { setRows([]); return; }
         const sorted = [...raw].sort((a, b) =>
@@ -2478,14 +2484,15 @@ function RevenueByRegion({ filters = {}, currency = 'AED' }) {
         setRows(sorted);
       })
       .catch(err => {
-        if (cancelled) return;
+        if (cancelled || reqId !== revReqIdRef.current) return;
+        setRows([]);
         console.error('[Revenue by Region]', err.response?.status, err.response?.data || err.message);
         setError(`Failed to load (${err.response?.status ?? 'Network error'}).`);
       })
-      .finally(() => { if (!cancelled) setLoading(false); });
+      .finally(() => { if (!cancelled && reqId === revReqIdRef.current) setLoading(false); });
 
     return () => { cancelled = true; };
-  }, [appliedRegionalFilters, currency]);
+  }, [appliedRegionalFilters]);
 
   const handleApply = () => {
     if (loading) return;
@@ -2493,7 +2500,8 @@ function RevenueByRegion({ filters = {}, currency = 'AED' }) {
     setAppliedRegionalFilters({
       as_of_date: activeToDate,
       as_on_date: activeToDate,
-      reporting_currency: currency,
+      period_type: filters.period_type || 'PTD',
+      reporting_currency: currency || filters.reporting_currency || 'AED',
       legal_group_id:     (!draftLegalGroup || draftLegalGroup.includes('All') || draftLegalGroup.length === 0) ? undefined : draftLegalGroup,
       legal_entity_id:    (!draftLegalEntity || draftLegalEntity.includes('All') || draftLegalEntity.length === 0) ? undefined : draftLegalEntity,
       parent_division_id: (!draftParentDiv || draftParentDiv.includes('All') || draftParentDiv.length === 0) ? undefined : draftParentDiv,
@@ -2513,7 +2521,8 @@ function RevenueByRegion({ filters = {}, currency = 'AED' }) {
     setAppliedRegionalFilters({
       as_of_date: defaultDate,
       as_on_date: defaultDate,
-      reporting_currency: currency,
+      period_type: filters.period_type || 'PTD',
+      reporting_currency: currency || filters.reporting_currency || 'AED',
     });
   };
 
@@ -2638,7 +2647,7 @@ export async function exportProfitabilityByRegionReport(displayRows = [], format
   if (format === 'excel') {
     const XLSX = await import('xlsx');
     const exportData = displayRows.map(r => {
-      const netMargin = r.net_margin_pct ?? r.net_margin ?? null;
+      const netMargin = r.net_profit_margin_pct ?? r.net_margin_pct ?? r.net_margin ?? null;
       const gp = r.gross_profit ?? r.gross_profit_aed ?? (r.gp ? r.gp * 1_000_000 : 0);
       const rev = Number(r.revenue ?? r.revenue_aed ?? 0);
       return {
@@ -2677,7 +2686,7 @@ export async function exportProfitabilityByRegionReport(displayRows = [], format
 
     const tableHeaders = [['Region / Country', `Gross Profit (${currency})`, 'Gross Profit %', `EBITDA (${currency})`, `Net Profit (${currency})`, 'Net Margin %']];
     const tableBody = displayRows.map(r => {
-      const netMargin = r.net_margin_pct ?? r.net_margin ?? null;
+      const netMargin = r.net_profit_margin_pct ?? r.net_margin_pct ?? r.net_margin ?? null;
       const gp = r.gross_profit ?? r.gross_profit_aed ?? (r.gp ? r.gp * 1_000_000 : 0);
       const rev = Number(r.revenue ?? r.revenue_aed ?? 0);
       return [
@@ -2745,11 +2754,14 @@ function ProfitabilityByRegion({ filters = {}, currency = 'AED' }) {
   const [draftFromDate,     setDraftFromDate]     = useState(defaultInitialFromDate);
   const [draftToDate,       setDraftToDate]       = useState(defaultInitialDate);
 
+  const profitReqIdRef = useRef(0);
+
   // Applied filter state
   const [appliedRegionalFilters, setAppliedRegionalFilters] = useState({
     as_of_date: defaultInitialDate,
     as_on_date: defaultInitialDate,
-    reporting_currency: currency,
+    period_type: filters.period_type || 'PTD',
+    reporting_currency: filters.reporting_currency || currency || 'AED',
     legal_group_id: filters.legal_group_id || undefined,
     legal_entity_id: filters.legal_entity_id || undefined,
     parent_division_id: filters.parent_division_id || undefined,
@@ -2780,7 +2792,8 @@ function ProfitabilityByRegion({ filters = {}, currency = 'AED' }) {
     setAppliedRegionalFilters({
       as_of_date: defaultDate,
       as_on_date: defaultDate,
-      reporting_currency: currency,
+      period_type: filters.period_type || 'PTD',
+      reporting_currency: filters.reporting_currency || currency || 'AED',
       legal_group_id: filters.legal_group_id || undefined,
       legal_entity_id: filters.legal_entity_id || undefined,
       parent_division_id: filters.parent_division_id || undefined,
@@ -2801,12 +2814,14 @@ function ProfitabilityByRegion({ filters = {}, currency = 'AED' }) {
   // Fetch data
   useEffect(() => {
     let cancelled = false;
+    const reqId = ++profitReqIdRef.current;
     setLoading(true);
     setError(null);
+    setRows([]);
 
     getExecProfitabilityByRegion(appliedRegionalFilters)
       .then(payload => {
-        if (cancelled) return;
+        if (cancelled || reqId !== profitReqIdRef.current) return;
         const raw = getRows(payload);
         const sorted = [...raw].sort((a, b) =>
           (Number(b.net_profit ?? 0)) - (Number(a.net_profit ?? 0))
@@ -2814,14 +2829,15 @@ function ProfitabilityByRegion({ filters = {}, currency = 'AED' }) {
         setRows(sorted);
       })
       .catch(err => {
-        if (cancelled) return;
+        if (cancelled || reqId !== profitReqIdRef.current) return;
+        setRows([]);
         console.error('[Profitability by Region]', err.response?.status, err.response?.data || err.message);
         setError(`Failed to load (${err.response?.status ?? 'Network error'}).`);
       })
-      .finally(() => { if (!cancelled) setLoading(false); });
+      .finally(() => { if (!cancelled && reqId === profitReqIdRef.current) setLoading(false); });
 
     return () => { cancelled = true; };
-  }, [appliedRegionalFilters, currency]);
+  }, [appliedRegionalFilters]);
 
   const handleApply = () => {
     if (loading) return;
@@ -2829,7 +2845,8 @@ function ProfitabilityByRegion({ filters = {}, currency = 'AED' }) {
     setAppliedRegionalFilters({
       as_of_date: activeToDate,
       as_on_date: activeToDate,
-      reporting_currency: currency,
+      period_type: filters.period_type || 'PTD',
+      reporting_currency: currency || filters.reporting_currency || 'AED',
       legal_group_id:     (!draftLegalGroup || draftLegalGroup.includes('All') || draftLegalGroup.length === 0) ? undefined : draftLegalGroup,
       legal_entity_id:    (!draftLegalEntity || draftLegalEntity.includes('All') || draftLegalEntity.length === 0) ? undefined : draftLegalEntity,
       parent_division_id: (!draftParentDiv || draftParentDiv.includes('All') || draftParentDiv.length === 0) ? undefined : draftParentDiv,
@@ -2849,7 +2866,8 @@ function ProfitabilityByRegion({ filters = {}, currency = 'AED' }) {
     setAppliedRegionalFilters({
       as_of_date: defaultDate,
       as_on_date: defaultDate,
-      reporting_currency: currency,
+      period_type: filters.period_type || 'PTD',
+      reporting_currency: currency || filters.reporting_currency || 'AED',
     });
   };
 
@@ -2934,7 +2952,7 @@ function ProfitabilityByRegion({ filters = {}, currency = 'AED' }) {
             </thead>
             <tbody>
               {displayRows.map((r, i) => {
-                const netMargin = r.net_margin_pct ?? r.net_margin ?? null;
+                const netMargin = r.net_profit_margin_pct ?? r.net_margin_pct ?? r.net_margin ?? null;
                 const rev = Number(r.revenue ?? r.revenue_aed ?? 0);
                 const gp = Number(r.gross_profit ?? 0);
                 const gpPct = rev > 0 ? ((gp / rev) * 100) : (r.gross_profit_margin_pct != null ? Number(r.gross_profit_margin_pct) : null);

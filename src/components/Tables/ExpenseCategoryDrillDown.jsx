@@ -5132,6 +5132,10 @@ const normalizeOpexFilterOptions = (response) => {
     let source = response?.data ?? response ?? {};
     // Some API deployments wrap filter options in `filters` or `results`.
     source = source?.filters ?? source?.results ?? source;
+    const rawCurrencies = source?.currencies ?? source?.reporting_currencies ?? source?.reportingCurrencies ?? [];
+    const currencies = (Array.isArray(rawCurrencies) ? rawCurrencies : []).filter(
+        (item) => String(typeof item === "object" && item !== null ? (item.value ?? item.code ?? item.currency_code ?? item.currency ?? item.label ?? "") : item).trim().toUpperCase() !== "EAR"
+    );
 
     return {
         legalGroups: source?.legal_groups ?? source?.legalGroups ?? source?.legal_group_options ?? [],
@@ -5140,7 +5144,7 @@ const normalizeOpexFilterOptions = (response) => {
         subdivisions: source?.subdivisions ?? source?.sub_divisions ?? source?.subdivision_options ?? [],
         years: source?.years ?? source?.fiscal_years ?? source?.fiscalYears ?? [],
         periods: source?.periods ?? source?.period_names ?? [],
-        currencies: source?.currencies ?? source?.reporting_currencies ?? source?.reportingCurrencies ?? [],
+        currencies,
     };
 };
 
@@ -5156,7 +5160,9 @@ export default function ExpenseCategoryDrillDown({
     onExpandCategory,
     detailLoading = {},
     periodName = "Sep-26",
+    selectedYear = "",
     reportingCurrency = "AED",
+    parentAppliedFilters = null,
 
     onViewAll,
     onExportExcel,
@@ -5205,13 +5211,15 @@ export default function ExpenseCategoryDrillDown({
 
     const yearMatch = String(periodName || "").match(/(\d{4}|\d{2})$/);
     const defaultYear =
-        filterOptions?.years?.length
-            ? optionValue(filterOptions.years[0])
-            : yearMatch?.[1]
-                ? (yearMatch[1].length === 2
-                    ? `20${yearMatch[1]}`
-                    : yearMatch[1])
-                : "2026";
+        selectedYear
+            ? String(selectedYear)
+            : filterOptions?.years?.length
+                ? optionValue(filterOptions.years[0])
+                : yearMatch?.[1]
+                    ? (yearMatch[1].length === 2
+                        ? `20${yearMatch[1]}`
+                        : yearMatch[1])
+                    : "2026";
 
     const [tableFilters, setTableFilters] = useState(() => ({
         legalGroupId: ["All"],
@@ -5252,6 +5260,37 @@ export default function ExpenseCategoryDrillDown({
 
     const [tableFilterError, setTableFilterError] =
         useState("");
+
+    const parentSyncSignature = useMemo(() => {
+        const cleanParentList = (val) => {
+            const arr = asArray(val).map(String).filter(Boolean);
+            return arr.length ? arr : ["All"];
+        };
+        return JSON.stringify({
+            year: defaultYear,
+            periodName: periodName || "Sep-26",
+            currency: reportingCurrency || "AED",
+            legalGroupId: cleanParentList(parentAppliedFilters?.legal_group),
+            legalEntityId: cleanParentList(parentAppliedFilters?.legal_entity),
+            parentDivisionId: cleanParentList(parentAppliedFilters?.parent_division),
+            subdivisionId: cleanParentList(parentAppliedFilters?.subdivision),
+        });
+    }, [defaultYear, periodName, reportingCurrency, parentAppliedFilters]);
+
+    const prevParentSyncRef = useRef(parentSyncSignature);
+
+    useEffect(() => {
+        if (prevParentSyncRef.current === parentSyncSignature) return;
+        prevParentSyncRef.current = parentSyncSignature;
+        const parsed = JSON.parse(parentSyncSignature);
+        setTableFilters(parsed);
+        setAppliedTableFilters(parsed);
+        setFilteredTableData(null);
+        setTableFilterError("");
+        setExpandedRows({});
+        setCategoryDetails({});
+        setCategoryDetailError({});
+    }, [parentSyncSignature]);
 
     /* =======================================================
        LIVE OPEX FILTER OPTIONS
@@ -6036,6 +6075,10 @@ export default function ExpenseCategoryDrillDown({
            GET DETAIL VALUE
         =================================================== */
 
+        const detailCurrency = String(
+            appliedTableFilters?.currency || reportingCurrency || "AED"
+        ).trim().toUpperCase();
+
         const getDetailValue = (
             account,
             camelCaseKey,
@@ -6064,7 +6107,7 @@ export default function ExpenseCategoryDrillDown({
                 return snakeValue;
             }
 
-            if (aedKey) {
+            if (aedKey && detailCurrency === "AED") {
                 const aedValue =
                     account?.[aedKey];
 

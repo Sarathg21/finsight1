@@ -683,18 +683,24 @@ const fetchCategoryDetail = async (category, filters, currency) => {
     return response.json();
 };
 
-const normalizeAccountDetailRow = (row) => {
+const getCurrencyFieldKeys = (baseKey, activeCurrency = "AED") => (
+    String(activeCurrency || "AED").trim().toUpperCase() === "AED"
+        ? [baseKey, `${baseKey}_aed`]
+        : [baseKey]
+);
+
+const normalizeAccountDetailRow = (row, activeCurrency = "AED") => {
     if (!row || typeof row !== "object") return row;
     // Spread first so all backend target/variance and future fields survive.
     return {
         ...row,
-        actual_ptd: getValue(row, ["actual_ptd", "actual_ptd_aed"]),
-        target_ptd: getValue(row, ["target_ptd", "target_ptd_aed"]),
-        variance_ptd: getValue(row, ["variance_ptd", "variance_ptd_aed"]),
+        actual_ptd: getValue(row, getCurrencyFieldKeys("actual_ptd", activeCurrency)),
+        target_ptd: getValue(row, getCurrencyFieldKeys("target_ptd", activeCurrency)),
+        variance_ptd: getValue(row, getCurrencyFieldKeys("variance_ptd", activeCurrency)),
         variance_ptd_pct: getValue(row, ["variance_ptd_pct"]),
-        actual_ytd: getValue(row, ["actual_ytd", "actual_ytd_aed"]),
-        target_ytd: getValue(row, ["target_ytd", "target_ytd_aed"]),
-        variance_ytd: getValue(row, ["variance_ytd", "variance_ytd_aed"]),
+        actual_ytd: getValue(row, getCurrencyFieldKeys("actual_ytd", activeCurrency)),
+        target_ytd: getValue(row, getCurrencyFieldKeys("target_ytd", activeCurrency)),
+        variance_ytd: getValue(row, getCurrencyFieldKeys("variance_ytd", activeCurrency)),
         variance_ytd_pct: getValue(row, ["variance_ytd_pct"]),
     };
 };
@@ -1140,6 +1146,11 @@ export default function ExpenseCategoryDrillDownModal({
             period: latestPeriod
                 ? [String(latestPeriod)]
                 : [],
+
+            reporting_currency:
+                filterOptions?.default_reporting_currency ||
+                reportingCurrency ||
+                "AED",
         };
 
         /*
@@ -1385,14 +1396,15 @@ export default function ExpenseCategoryDrillDownModal({
         setDetailLoading((previous) => ({ ...previous, [category]: true }));
 
         try {
+            const detailCurrency = currency || reportingCurrency || "AED";
             const response = await fetchCategoryDetail(
                 category,
                 viewAllFilters,
-                currency || reportingCurrency || "AED"
+                detailCurrency
             );
             const detailRows = normalizeDetailRows(response)
                 .filter((item) => item && typeof item === "object")
-                .map(normalizeAccountDetailRow);
+                .map((item) => normalizeAccountDetailRow(item, detailCurrency));
 
             setDetailData((previous) => ({
                 ...previous,
@@ -1465,39 +1477,21 @@ export default function ExpenseCategoryDrillDownModal({
                     "Natural Account": "",
                     "Account Name": "",
                     [`Actual MTD (${currency})`]:
-                        getValue(row, [
-                            "actual_ptd",
-                            "actual_ptd_aed",
-                        ]) ?? "",
+                        getValue(row, getCurrencyFieldKeys("actual_ptd", currency)) ?? "",
                     [`Target MTD (${currency})`]:
-                        getValue(row, [
-                            "target_ptd",
-                            "target_ptd_aed",
-                        ]) ?? "",
+                        getValue(row, getCurrencyFieldKeys("target_ptd", currency)) ?? "",
                     [`Variance MTD (${currency})`]:
-                        getValue(row, [
-                            "variance_ptd",
-                            "variance_ptd_aed",
-                        ]) ?? "",
+                        getValue(row, getCurrencyFieldKeys("variance_ptd", currency)) ?? "",
                     "Variance MTD %":
                         getValue(row, [
                             "variance_ptd_pct",
                         ]) ?? "",
                     [`Actual YTD (${currency})`]:
-                        getValue(row, [
-                            "actual_ytd",
-                            "actual_ytd_aed",
-                        ]) ?? "",
+                        getValue(row, getCurrencyFieldKeys("actual_ytd", currency)) ?? "",
                     [`Target YTD (${currency})`]:
-                        getValue(row, [
-                            "target_ytd",
-                            "target_ytd_aed",
-                        ]) ?? "",
+                        getValue(row, getCurrencyFieldKeys("target_ytd", currency)) ?? "",
                     [`Variance YTD (${currency})`]:
-                        getValue(row, [
-                            "variance_ytd",
-                            "variance_ytd_aed",
-                        ]) ?? "",
+                        getValue(row, getCurrencyFieldKeys("variance_ytd", currency)) ?? "",
                     "Variance YTD %":
                         getValue(row, [
                             "variance_ytd_pct",
@@ -1516,19 +1510,19 @@ export default function ExpenseCategoryDrillDownModal({
                         "Account Name":
                             account.account_name || "—",
                         [`Actual MTD (${currency})`]:
-                            getValue(account, ["actual_ptd", "actual_ptd_aed"]) ?? "",
+                            getValue(account, getCurrencyFieldKeys("actual_ptd", currency)) ?? "",
                         [`Target MTD (${currency})`]:
-                            getValue(account, ["target_ptd", "target_ptd_aed"]) ?? "",
+                            getValue(account, getCurrencyFieldKeys("target_ptd", currency)) ?? "",
                         [`Variance MTD (${currency})`]:
-                            getValue(account, ["variance_ptd", "variance_ptd_aed"]) ?? "",
+                            getValue(account, getCurrencyFieldKeys("variance_ptd", currency)) ?? "",
                         "Variance MTD %":
                             getValue(account, ["variance_ptd_pct"]) ?? "",
                         [`Actual YTD (${currency})`]:
-                            getValue(account, ["actual_ytd", "actual_ytd_aed"]) ?? "",
+                            getValue(account, getCurrencyFieldKeys("actual_ytd", currency)) ?? "",
                         [`Target YTD (${currency})`]:
-                            getValue(account, ["target_ytd", "target_ytd_aed"]) ?? "",
+                            getValue(account, getCurrencyFieldKeys("target_ytd", currency)) ?? "",
                         [`Variance YTD (${currency})`]:
-                            getValue(account, ["variance_ytd", "variance_ytd_aed"]) ?? "",
+                            getValue(account, getCurrencyFieldKeys("variance_ytd", currency)) ?? "",
                         "Variance YTD %":
                             getValue(account, ["variance_ytd_pct"]) ?? "",
                     });
@@ -3070,19 +3064,13 @@ export default function ExpenseCategoryDrillDownModal({
                                                                                 <span
                                                                                     style={{
                                                                                         color: getNumberColor(
-                                                                                            getValue(account, [
-                                                                                                "actual_ptd",
-                                                                                                "actual_ptd_aed",
-                                                                                            ]),
+                                                                                            getValue(account, getCurrencyFieldKeys("actual_ptd", currency)),
                                                                                             "#475569"
                                                                                         ),
                                                                                     }}
                                                                                 >
                                                                                     {formatDisplayNumber(
-                                                                                        getValue(account, [
-                                                                                            "actual_ptd",
-                                                                                            "actual_ptd_aed",
-                                                                                        ])
+                                                                                        getValue(account, getCurrencyFieldKeys("actual_ptd", currency))
                                                                                     )}
                                                                                 </span>
                                                                             </td>
@@ -3101,8 +3089,8 @@ export default function ExpenseCategoryDrillDownModal({
                                                                                         "#94a3b8",
                                                                                 }}
                                                                             >
-                                                                                <span style={{ color: getNumberColor(getValue(account, ["target_ptd", "target_ptd_aed"]), "#475569") }}>
-                                                                                    {formatDisplayNumber(getValue(account, ["target_ptd", "target_ptd_aed"]))}
+                                                                                <span style={{ color: getNumberColor(getValue(account, getCurrencyFieldKeys("target_ptd", currency)), "#475569") }}>
+                                                                                    {formatDisplayNumber(getValue(account, getCurrencyFieldKeys("target_ptd", currency)))}
                                                                                 </span>
                                                                             </td>
 
@@ -3120,8 +3108,8 @@ export default function ExpenseCategoryDrillDownModal({
                                                                                         "#94a3b8",
                                                                                 }}
                                                                             >
-                                                                                <span style={{ color: getVarianceColor(getValue(account, ["variance_ptd", "variance_ptd_aed"]), "#475569") }}>
-                                                                                    {formatDisplayNumber(getValue(account, ["variance_ptd", "variance_ptd_aed"]))}
+                                                                                <span style={{ color: getVarianceColor(getValue(account, getCurrencyFieldKeys("variance_ptd", currency)), "#475569") }}>
+                                                                                    {formatDisplayNumber(getValue(account, getCurrencyFieldKeys("variance_ptd", currency)))}
                                                                                 </span>
                                                                             </td>
 
@@ -3165,19 +3153,13 @@ export default function ExpenseCategoryDrillDownModal({
                                                                                 <span
                                                                                     style={{
                                                                                         color: getNumberColor(
-                                                                                            getValue(account, [
-                                                                                                "actual_ytd",
-                                                                                                "actual_ytd_aed",
-                                                                                            ]),
+                                                                                            getValue(account, getCurrencyFieldKeys("actual_ytd", currency)),
                                                                                             "#475569"
                                                                                         ),
                                                                                     }}
                                                                                 >
                                                                                     {formatDisplayNumber(
-                                                                                        getValue(account, [
-                                                                                            "actual_ytd",
-                                                                                            "actual_ytd_aed",
-                                                                                        ])
+                                                                                        getValue(account, getCurrencyFieldKeys("actual_ytd", currency))
                                                                                     )}
                                                                                 </span>
                                                                             </td>
@@ -3196,8 +3178,8 @@ export default function ExpenseCategoryDrillDownModal({
                                                                                         "#94a3b8",
                                                                                 }}
                                                                             >
-                                                                                <span style={{ color: getNumberColor(getValue(account, ["target_ytd", "target_ytd_aed"]), "#475569") }}>
-                                                                                    {formatDisplayNumber(getValue(account, ["target_ytd", "target_ytd_aed"]))}
+                                                                                <span style={{ color: getNumberColor(getValue(account, getCurrencyFieldKeys("target_ytd", currency)), "#475569") }}>
+                                                                                    {formatDisplayNumber(getValue(account, getCurrencyFieldKeys("target_ytd", currency)))}
                                                                                 </span>
                                                                             </td>
 
@@ -3215,8 +3197,8 @@ export default function ExpenseCategoryDrillDownModal({
                                                                                         "#94a3b8",
                                                                                 }}
                                                                             >
-                                                                                <span style={{ color: getVarianceColor(getValue(account, ["variance_ytd", "variance_ytd_aed"]), "#475569") }}>
-                                                                                    {formatDisplayNumber(getValue(account, ["variance_ytd", "variance_ytd_aed"]))}
+                                                                                <span style={{ color: getVarianceColor(getValue(account, getCurrencyFieldKeys("variance_ytd", currency)), "#475569") }}>
+                                                                                    {formatDisplayNumber(getValue(account, getCurrencyFieldKeys("variance_ytd", currency)))}
                                                                                 </span>
                                                                             </td>
 

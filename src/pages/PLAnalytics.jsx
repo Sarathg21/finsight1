@@ -641,6 +641,8 @@ const getYearValue = (year) => {
 };
 
 /* Backend-safe Reporting Currency options. */
+const INVALID_CURRENCY_CODES = new Set(['EAR']);
+
 const normalizeCurrencyOptions = (values) => {
     const source = Array.isArray(values) ? values : [];
     const normalized = source
@@ -652,7 +654,7 @@ const normalizeCurrencyOptions = (values) => {
                 item.currencyCode ?? item.label ?? item.name ?? ''
             ).trim();
         })
-        .filter(Boolean);
+        .filter((code) => Boolean(code) && !INVALID_CURRENCY_CODES.has(code.toUpperCase()));
     return [...new Set(normalized)];
 };
 
@@ -818,7 +820,7 @@ function ViewAllFilterBar({
                     disabled={loading || !yearOptions.length}
                     style={selStyle}
                 >
-                    {!yearOptions.length && <option value="">Loading…</option>}
+                    {!yearOptions.length && <option value="">{loading ? 'Loading…' : 'No years'}</option>}
                     {yearOptions.map(year => (
                         <option key={year} value={year}>{year}</option>
                     ))}
@@ -870,7 +872,7 @@ function ViewAllFilterBar({
                     disabled={loading || !periodOptions.length}
                     style={selStyle}
                 >
-                    {!periodOptions.length && <option value="">Loading…</option>}
+                    {!periodOptions.length && <option value="">{loading ? 'Loading…' : 'No periods'}</option>}
                     {periodOptions.map(period => (
                         <option key={period} value={period}>{period}</option>
                     ))}
@@ -1323,33 +1325,33 @@ function KPICard({
             onMouseEnter={() => setHover(true)}
             onMouseLeave={() => setHover(false)}
             style={{
-                flex: 1, minWidth: 140,
+                flex: 1, minWidth: 0,
                 background: `linear-gradient(145deg, #fff 0%, ${iconBg}80 100%)`,
-                borderRadius: 12, padding: '12px 14px',
+                borderRadius: 12, padding: '12px 12px',
                 boxShadow: hover ? `0 8px 24px ${accent}25` : '0 2px 8px rgba(0,0,0,0.04)',
                 border: `1px solid ${hover ? accent + '30' : 'rgba(0,0,0,0.04)'}`,
                 transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
                 transform: hover ? 'translateY(-2px)' : 'none',
-                display: 'flex', alignItems: 'center', gap: 4,
+                display: 'flex', alignItems: 'center', gap: 6,
                 overflow: 'hidden', position: 'relative', minHeight: 82,
             }}
         >
             <div style={{
-                width: 44, height: 44, borderRadius: '50%', background: iconBg,
+                width: 40, height: 40, borderRadius: '50%', background: iconBg,
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                flexShrink: 0, color: accent, fontSize: '1.2rem',
+                flexShrink: 0, color: accent, fontSize: '1.1rem',
             }}>
                 {icon}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1 }}>
-                <span style={{ fontSize: '0.65rem', fontWeight: 700, color: accent, lineHeight: 1.2, whiteSpace: 'nowrap' }}>
+                <span style={{ fontSize: '0.65rem', fontWeight: 700, color: accent, lineHeight: 1.2 }}>
                     {label}
                 </span>
                 {loading ? <Skeleton h={16} w={90} /> : error ? (
                     <span style={{ fontSize: '0.68rem', color: C.rose }}>Error loading</span>
                 ) : (
                     <>
-                        <div style={{ fontSize: '0.98rem', fontWeight: 800, color: '#0f172a', lineHeight: 1.15, letterSpacing: '-0.02em', wordBreak: 'break-word' }}>
+                        <div style={{ fontSize: '0.96rem', fontWeight: 800, color: '#0f172a', lineHeight: 1.15, letterSpacing: '-0.02em', wordBreak: 'break-word' }}>
                             {value}
                         </div>
                         {subValue && <div style={{ fontSize: '0.62rem', color: C.slate, fontWeight: 500 }}>{subValue}</div>}
@@ -1363,14 +1365,13 @@ function KPICard({
                                     flexWrap: 'wrap',
                                     gap: '2px 4px',
                                     marginTop: 2,
-                                    marginLeft: -4,
-                                    padding: '2px 4px',
+                                    marginLeft: 0,
+                                    padding: '2px 5px',
                                     borderRadius: 5,
                                     background: '#f1f5f9',
                                     fontSize: '0.56rem',
                                     lineHeight: 1.25,
-                                    maxWidth: 'calc(100% + 4px)',
-                                    width: 'calc(100% + 4px)',
+                                    width: '100%',
                                     boxSizing: 'border-box',
                                 }}
                             >
@@ -3318,7 +3319,12 @@ export default function PLAnalytics() {
                 });
             })
             .catch(err => { if (!cancelled) setErrors(prev => ({ ...prev, filters: err?.message || 'Failed to load filters' })); })
-            .finally(() => { if (!cancelled) setLoading(prev => ({ ...prev, filters: false })); });
+            .finally(() => {
+                if (!cancelled) {
+                    filtersResolvedOnce.current = true;
+                    setLoading(prev => ({ ...prev, filters: false }));
+                }
+            });
         return () => { cancelled = true; };
     }, [
         filters.legalGroupId?.join('|'),
@@ -3401,14 +3407,24 @@ export default function PLAnalytics() {
     // Load once when that initial value arrives; Apply/Reset handlers already
     // call fetchAll explicitly, so reacting to every period change here would
     // issue a second overlapping dashboard load.
+    const filtersResolvedOnce = useRef(false);
     const initialDashboardFetchStarted = useRef(false);
     useEffect(() => {
-        if (
-            !initialLoaded ||
-            loading.filters ||
-            !appliedFilters.periodName ||
-            initialDashboardFetchStarted.current
-        ) {
+        if (loading.filters || !filtersResolvedOnce.current) {
+            return;
+        }
+        if (!appliedFilters.periodName || !filterOptions.periods.length) {
+            setLoading(prev => ({
+                ...prev,
+                summary: false,
+                trend: false,
+                comparison: false,
+                expenseBreakdown: false,
+                statement: false,
+            }));
+            return;
+        }
+        if (!initialLoaded || initialDashboardFetchStarted.current) {
             return;
         }
 
@@ -3422,11 +3438,24 @@ export default function PLAnalytics() {
         loading.filters,
         appliedFilters.periodName,
         appliedFilters.comparePeriodName,
+        filterOptions.periods.length,
         fetchAll,
     ]);
 
     /* ── Filter handlers ──────────────────────────────────────────── */
-    const handleApply = () => { setAppliedFilters({ ...filters }); fetchAll({ ...filters }); };
+    const handleApply = () => {
+        setAppliedFilters({ ...filters });
+        if (!filters.periodName) {
+            setSummary(null);
+            setStatementData(null);
+            setTrendData([]);
+            setComparisonData([]);
+            setExpenseData(null);
+            setLoading(prev => ({ ...prev, summary: false, trend: false, comparison: false, expenseBreakdown: false, statement: false }));
+            return;
+        }
+        fetchAll({ ...filters });
+    };
     const handleReset = () => {
         const fjGroup = (filterOptions.legalGroups || []).find(option => getOptionName(option).toLowerCase().includes('fj'));
         const reset = {
@@ -3434,10 +3463,21 @@ export default function PLAnalytics() {
             legalGroupId: fjGroup ? [getOptionId(fjGroup)] : (filterOptions.legalGroups?.[0] ? [getOptionId(filterOptions.legalGroups[0])] : []),
             year: filterOptions.years[0] || '',
             periodName: getLatestBackendPeriod(filterOptions, filterOptions.periods) || '',
-            comparePeriodName: '',
+            comparePeriodName: filterOptions.comparePeriods?.[0] || '',
             currency: filterOptions.currencies[0] || 'AED',
         };
-        setFilters(reset); setAppliedFilters(reset); fetchAll(reset);
+        setFilters(reset);
+        setAppliedFilters(reset);
+        if (!reset.periodName) {
+            setSummary(null);
+            setStatementData(null);
+            setTrendData([]);
+            setComparisonData([]);
+            setExpenseData(null);
+            setLoading(prev => ({ ...prev, summary: false, trend: false, comparison: false, expenseBreakdown: false, statement: false }));
+            return;
+        }
+        fetchAll(reset);
     };
 
 
@@ -4064,23 +4104,23 @@ export default function PLAnalytics() {
                                 currency: e.target.value,
                             }))
                         }
-                        disabled={filterOptions.currencies.length === 0}
+                        disabled={loading.filters || filterOptions.currencies.length === 0}
                     >
-                        {filterOptions.currencies.length === 0 && <option value="">Loading…</option>}
+                        {filterOptions.currencies.length === 0 && <option value="">{loading.filters ? 'Loading…' : 'No currencies'}</option>}
                         {filterOptions.currencies.map((c) => (
                             <option key={String(c)} value={String(c)}>{String(c)}</option>
                         ))}
                     </select>
                 </FilterField>
                 <FilterField label="Year" style={{ minWidth: 0, width: '100%' }}>
-                    <select id="filter-pl-year" style={selStyle} value={filters.year} onChange={e => setFilters(prev => ({ ...prev, year: e.target.value }))} disabled={loading.filters}>
-                        {filterOptions.years.length === 0 && <option key="loading" value="">Loading…</option>}
+                    <select id="filter-pl-year" style={selStyle} value={filters.year} onChange={e => setFilters(prev => ({ ...prev, year: e.target.value }))} disabled={loading.filters || filterOptions.years.length === 0}>
+                        {filterOptions.years.length === 0 && <option key="loading" value="">{loading.filters ? 'Loading…' : 'No years'}</option>}
                         {filterOptions.years.map(y => <option key={y} value={y}>{y}</option>)}
                     </select>
                 </FilterField>
                 <FilterField label="Period" style={{ minWidth: 0, width: '100%' }}>
-                    <select id="filter-pl-period" style={selStyle} value={filters.periodName} onChange={e => setFilters(prev => ({ ...prev, periodName: e.target.value }))} disabled={loading.filters}>
-                        {filterOptions.periods.length === 0 && <option key="loading" value="">Loading…</option>}
+                    <select id="filter-pl-period" style={selStyle} value={filters.periodName} onChange={e => setFilters(prev => ({ ...prev, periodName: e.target.value }))} disabled={loading.filters || filterOptions.periods.length === 0}>
+                        {filterOptions.periods.length === 0 && <option key="loading" value="">{loading.filters ? 'Loading…' : 'No periods'}</option>}
                         {filterOptions.periods.map(p => <option key={p} value={p}>{p}</option>)}
                     </select>
                 </FilterField>
@@ -4116,12 +4156,14 @@ export default function PLAnalytics() {
                     <span style={{ fontWeight: 700, fontSize: '0.82rem', color: C.navy }}>Key Performance Indicators</span>
                 </div>
                 {showKpiInProgress && <PLInProgressBanner periodLabel={periodLabel} />}
-                <div style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
-                    gap: 8,
-                    alignItems: 'stretch',
-                }}>
+                <div
+                    className="kpi-grid-responsive"
+                    style={{
+                        display: 'grid',
+                        gap: 8,
+                        alignItems: 'stretch',
+                    }}
+                >
                     {kpiCards.map(kpi => <KPICard key={kpi.id} {...kpi} loading={loading.summary || loading.statement} error={errors.summary || errors.statement} />)}
                 </div>
             </div>
@@ -4214,6 +4256,10 @@ export default function PLAnalytics() {
                 ) : loading.statement ? (
                     <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 4 }}>
                         {[...Array(8)].map((_, i) => <Skeleton key={i} h={24} w={`${60 + (i % 3) * 15}%`} />)}
+                    </div>
+                ) : !loading.filters && filterOptions.periods.length === 0 ? (
+                    <div style={{ padding: 36, textAlign: 'center', color: C.muted, fontSize: '0.82rem' }}>
+                        No P&amp;L data or reporting periods available for your authorized scope.
                     </div>
                 ) : (
                     <>

@@ -17427,6 +17427,7 @@
 import React, { useEffect, useMemo, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Search, Maximize2, Minimize2 } from "lucide-react";
+import toast from "react-hot-toast";
 import { fetchAccessMe, fetchRolePermissions } from "../services/salesRevenueApi";
 import { useAuth } from "../context/AuthContext";
 import {
@@ -18650,28 +18651,48 @@ const normalizeDashboard = (raw = {}, filters = {}) => {
             previous_date: k.previous_date ?? k.previous_as_on_date ?? k.comparison_date ?? null,
         },
 
-        agingSummary: aging.map((row) => {
-            const mapped = mapAmount(row);
-            const isCurrentBucket = String(mapped?.bucket_code ?? "").trim().toUpperCase() === "CURRENT" ||
-                String(mapped?.bucket_name ?? mapped?.bucket ?? "").trim().toUpperCase() === "CURRENT";
-            if (!isCurrentBucket || k.current_payables === null || k.current_payables === undefined || k.current_payables === "") {
-                return mapped;
-            }
-            const currentAmount = Number(k.current_payables);
-            const agingTotal = Number(
+        agingSummary: (() => {
+            const agingTotalRaw = Number(
                 k.total_payables ??
                 k.aging_trade_payables ??
                 k.trade_payables_aging ??
                 k.total_aging_payables
             );
-            return {
-                ...mapped,
-                amount: Number.isFinite(currentAmount) ? currentAmount : mapped.amount,
-                percentage: Number.isFinite(currentAmount) && Number.isFinite(agingTotal) && agingTotal !== 0
-                    ? (currentAmount / agingTotal) * 100
-                    : mapped.percentage,
-            };
-        }),
+            const fallbackBucketTotal = aging.reduce((sum, row) => {
+                const isCurrent =
+                    String(row?.bucket_code ?? "").trim().toUpperCase() === "CURRENT" ||
+                    String(row?.bucket_name ?? row?.bucket ?? "").trim().toUpperCase() === "CURRENT";
+                const rawVal = isCurrent && k.current_payables !== null && k.current_payables !== undefined && k.current_payables !== ""
+                    ? Number(k.current_payables)
+                    : Number(mapAmount(row)?.amount ?? 0);
+                return sum + (Number.isFinite(rawVal) ? rawVal : 0);
+            }, 0);
+            const denominator = Number.isFinite(agingTotalRaw) && agingTotalRaw !== 0
+                ? agingTotalRaw
+                : fallbackBucketTotal;
+
+            return aging.map((row) => {
+                const mapped = mapAmount(row);
+                const isCurrentBucket =
+                    String(mapped?.bucket_code ?? "").trim().toUpperCase() === "CURRENT" ||
+                    String(mapped?.bucket_name ?? mapped?.bucket ?? "").trim().toUpperCase() === "CURRENT";
+                const bucketAmount =
+                    isCurrentBucket && k.current_payables !== null && k.current_payables !== undefined && k.current_payables !== ""
+                        ? Number(k.current_payables)
+                        : Number(mapped?.amount);
+                const normalizedAmount = Number.isFinite(bucketAmount) ? bucketAmount : mapped.amount;
+                const normalizedPercentage =
+                    Number.isFinite(normalizedAmount) && Number.isFinite(denominator) && denominator !== 0
+                        ? (normalizedAmount / denominator) * 100
+                        : mapped.percentage;
+
+                return {
+                    ...mapped,
+                    amount: normalizedAmount,
+                    percentage: normalizedPercentage,
+                };
+            });
+        })(),
         trend: trend.map((row) => {
             const d = row?.as_on_date ? new Date(`${row.as_on_date}T00:00:00`) : null;
             const month = d && !Number.isNaN(d.getTime())
@@ -19835,24 +19856,30 @@ function NoDataAvailable({ minHeight = 180 }) {
     );
 }
 
-function AnimatedNumber({ value, formatter, duration = 700 }) {
+function AnimatedNumber({ value, formatter, duration = 250 }) {
     const numericValue = Number(value);
     const target = Number.isFinite(numericValue) ? numericValue : 0;
-    const [displayValue, setDisplayValue] = useState(0);
+    const prevTargetRef = useRef(target);
+    const [displayValue, setDisplayValue] = useState(target);
 
     useEffect(() => {
+        const from = Number.isFinite(prevTargetRef.current) ? prevTargetRef.current : 0;
+        prevTargetRef.current = target;
+        if (from === target || duration <= 0) {
+            setDisplayValue(target);
+            return undefined;
+        }
         let frameId;
         const start = performance.now();
-        const from = 0;
 
         const animate = (now) => {
             const progress = Math.min((now - start) / duration, 1);
             const eased = 1 - Math.pow(1 - progress, 3);
             setDisplayValue(from + (target - from) * eased);
             if (progress < 1) frameId = requestAnimationFrame(animate);
+            else setDisplayValue(target);
         };
 
-        setDisplayValue(0);
         frameId = requestAnimationFrame(animate);
         return () => cancelAnimationFrame(frameId);
     }, [target, duration]);
@@ -23966,6 +23993,8 @@ export default function PayablesDashboard() {
     const [showViewAll, setShowViewAll] = useState(false);
     const [viewAllContext, setViewAllContext] = useState({});
     const [viewAllResetKey, setViewAllResetKey] = useState(0);
+    const initialPayablesSnapshotRef = useRef(null);
+    const payablesExportInFlightRef = useRef(false);
 
     // Scope visibility is driven by /access/me; role permissions and export
     // authorization follow the Receivables/Sales Revenue RBAC pattern.
@@ -24243,7 +24272,9 @@ export default function PayablesDashboard() {
                         return [...backendOptions, ...fallback];
                     })(),
                     gl_codes: normalizeOptions(raw.gl_codes || raw.glCodes || raw.gl_code),
-                    reporting_currencies: normalizeOptions(raw.reporting_currencies),
+                    reporting_currencies: normalizeOptions(raw.reporting_currencies).filter(
+                        (item) => String(item?.value || item?.label || "").trim().toUpperCase() !== "EAR"
+                    ),
                     as_on_dates: (Array.isArray(raw.as_on_dates) ? raw.as_on_dates : [])
                         .map((item) => {
                             if (item && typeof item === "object") {
@@ -24282,6 +24313,15 @@ export default function PayablesDashboard() {
                     // The footer's Last Updated On must show the latest
                     // backend-supported As On Date from as_on_dates.
                     setLastUpdatedAt(latestDate || null);
+                    const initialSnapshotFilters = {
+                        ...defaultPayableFilters,
+                        legal_group: defaultLegalGroup,
+                        as_on_date: latestDate,
+                        reporting_currency: currencyOption?.value || "AED",
+                        aging_basis: dueOption?.label || "Due Date",
+                        year: Number(latestDate?.slice(0, 4)) || new Date().getFullYear(),
+                    };
+                    initialPayablesSnapshotRef.current = initialSnapshotFilters;
                     setFilters((prev) => ({
                         ...prev,
                         legal_group: prev.legal_group?.length ? prev.legal_group : defaultLegalGroup,
@@ -24471,17 +24511,29 @@ export default function PayablesDashboard() {
     const handleApply = () => setAppliedFilters({ ...filters });
 
     const handleReset = () => {
+        const snapshot = initialPayablesSnapshotRef.current;
+        const latestDate = getLatestBackendDate(filterOptions.as_on_dates);
         const fjGroup = (filterOptions.legal_groups || []).find((option) =>
             /\bfj\s*group\b/i.test(`${option.label || ""} ${option.value || ""}`)
         );
-        const reset = {
-            ...defaultPayableFilters,
-            legal_group: fjGroup ? [fjGroup.label || fjGroup.value] : [],
-            as_on_date: getLatestBackendDate(filterOptions.as_on_dates),
-            aging_basis: filterOptions.aging_bases?.find((option) =>
-                String(option?.value ?? "").toUpperCase() === "DUE_DATE"
-            )?.label || "Due Date",
-        };
+        const currencyOption = (filterOptions.reporting_currencies || []).find(
+            (x) => x.value === "AED" || x.label === "AED"
+        );
+        const dueOption = (filterOptions.aging_bases || []).find(
+            (option) =>
+                String(option?.value ?? "").toUpperCase() === "DUE_DATE" ||
+                String(option?.label ?? "").toLowerCase().includes("due")
+        );
+        const reset = snapshot
+            ? { ...snapshot }
+            : {
+                ...defaultPayableFilters,
+                legal_group: fjGroup ? [fjGroup.label || fjGroup.value] : [],
+                as_on_date: latestDate,
+                reporting_currency: currencyOption?.value || "AED",
+                aging_basis: dueOption?.label || "Due Date",
+                year: Number(latestDate?.slice(0, 4)) || new Date().getFullYear(),
+            };
         setDashboardError("");
         setFilters(reset);
         setAppliedFilters(reset);
@@ -24514,12 +24566,13 @@ export default function PayablesDashboard() {
     };
 
     const handleExport = async (format, extra = {}) => {
-        if (!canExportPayables) return;
+        if (!canExportPayables || payablesExportInFlightRef.current) return;
+        payablesExportInFlightRef.current = true;
         try {
             const apiFilters = {
                 ...buildApiFilters(),
                 ...extra,
-                unit: extra?.unit || "AED",
+                unit: extra?.unit || (appliedFilters?.reporting_currency || currency || "AED"),
                 report_section: extra?.report_section || "Dashboard",
                 report_title:
                     extra?.report_title ||
@@ -24530,6 +24583,15 @@ export default function PayablesDashboard() {
                 String(format).toLowerCase() === "pdf"
                     ? await exportPayablesPdf(apiFilters)
                     : await exportPayablesExcel(apiFilters);
+
+            const blobPayload = response?.data;
+            const contentType = String(response?.headers?.["content-type"] || response?.headers?.["Content-Type"] || "");
+            if (blobPayload instanceof Blob && (contentType.includes("application/json") || contentType.includes("text/plain"))) {
+                const errText = await blobPayload.text();
+                let parsed = errText;
+                try { parsed = JSON.parse(errText)?.detail || JSON.parse(errText)?.message || errText; } catch { /* ignore */ }
+                throw new Error(parsed || "Payables export failed.");
+            }
 
             triggerPayablesBlobDownload(
                 response,
@@ -24542,6 +24604,13 @@ export default function PayablesDashboard() {
             );
         } catch (error) {
             console.error("Payables export failed", error);
+            const msg = error?.code === "ECONNABORTED"
+                ? "Payables export timed out on the server. Please narrow your filter scope and retry."
+                : error?.response?.data?.detail || error?.message || "Unable to export Payables report.";
+            setDashboardError(msg);
+            toast.error(msg);
+        } finally {
+            payablesExportInFlightRef.current = false;
         }
     };
 
@@ -27371,6 +27440,7 @@ export default function PayablesDashboard() {
                                 targetVariance={kpis.current_payables_target_variance} previousDate={kpis.previous_date}
                                 currency={currency} icon="▣" iconBg="#dcfce7" iconColor="#16a34a" titleColor="#16a34a" cardBg="#FFF6EA" />
                             <KpiCard title="Overdue Payables" value={kpis.overdue_payables}
+                                onClick={openOverdueDrilldown}
                                 variance={kpis.overdue_payables_variance} lastMonthVariance={kpis.overdue_payables_variance}
                                 targetVariance={kpis.overdue_payables_target_variance} previousDate={kpis.previous_date}
                                 currency={currency} icon="⌛" iconBg="#fee2e2" iconColor="#dc2626" titleColor="#dc2626" cardBg="#EAFBFC" />
@@ -27928,7 +27998,7 @@ export default function PayablesDashboard() {
                                                 cursor: "pointer",
                                             }}
                                         >
-                                            AED
+                                            {currency}
                                         </button>
 
                                         <button
@@ -27952,7 +28022,7 @@ export default function PayablesDashboard() {
                                                 cursor: "pointer",
                                             }}
                                         >
-                                            AED Millions
+                                            {currency} Millions
                                         </button>
                                     </div>
 
@@ -29966,6 +30036,11 @@ function PayablesViewAll({
             console.error(
                 "Payables View All export failed",
                 error
+            );
+            toast.error(
+                error?.response?.data?.detail ||
+                error?.message ||
+                "Payables View All export failed or timed out."
             );
         }
     };
@@ -32394,7 +32469,7 @@ function PayablesViewAll({
                                             cursor: "pointer",
                                         }}
                                     >
-                                        AED
+                                        {viewAllCurrency}
                                     </button>
                                     <button
                                         type="button"
@@ -32411,7 +32486,7 @@ function PayablesViewAll({
                                             cursor: "pointer",
                                         }}
                                     >
-                                        AED Millions
+                                        {viewAllCurrency} Millions
                                     </button>
                                 </div>
 

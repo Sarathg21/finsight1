@@ -24,7 +24,6 @@
 
 // Keep ?? (not ||) — empty string means relative paths (Vite proxy)
 import { getApiBaseUrl } from '../utils/apiBase';
-import { LEGAL_ENTITIES } from '../data/masterData';
 const API_BASE = getApiBaseUrl();
 
 /* ── Auth headers & Allowed Scope tracking ────────────────────────── */
@@ -127,7 +126,7 @@ async function apiCall(path, params = {}) {
       // update cached allowed groups and retry without unauthorized legal_group_id
       if (res.status === 403 && String(message).toLowerCase().includes('legal group access denied') && params.legal_group_id !== undefined) {
         console.warn('[bsApi] 403 Legal Group access denied for legal_group_id:', params.legal_group_id, '- retrying without unauthorized legal group');
-        _cachedAllowedLegalGroups = [4];
+        _cachedAllowedLegalGroups = null;
         const fallbackParams = { ...params };
         delete fallbackParams.legal_group_id;
         return apiCall(path, fallbackParams);
@@ -359,20 +358,7 @@ export async function fetchBSFilters(params = {}) {
     dbIds.add(id);
   });
 
-  // Second, add master entities that are NOT yet in the database, offset by +100 so their IDs never collide with database IDs (e.g. ID 1)
-  // On cascade calls (isCascade=true) the backend already restricts to the selected hierarchy,
-  // so skip the static merge to avoid reintroducing entities from other Legal Groups.
-  // Only fall back to static masterData LEGAL_ENTITIES if the backend returned no entities at all (e.g. offline dev / mock mode)
-  if (valid.length === 0 && !params.isCascade) {
-    LEGAL_ENTITIES.forEach(le => {
-      if (!map.has(le.name.toLowerCase())) {
-        const uniqueId = dbIds.has(le.id) ? (100 + Number(le.id)) : Number(le.id);
-        map.set(le.name.toLowerCase(), { id: uniqueId, name: le.name });
-        dbIds.add(uniqueId);
-      }
-    });
-  }
-
+  // Strictly reflect backend-authorized legal entities without falling back to static masterData.
   res.legal_entities = Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
 
   let lgList = res.legal_groups || [];

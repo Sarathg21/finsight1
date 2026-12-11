@@ -703,6 +703,12 @@ export default function ExecutiveDashboard() {
         setParentKpiReady(false); // Re-block KFP on filter change
         setTwcLoading(true);
         setProfitTrendLoading(true);
+        // Clear previous regional/trend data immediately so stale currency/PTD/YTD rows never leak across filter switches
+        setTwcTrend([]);
+        setRawRevRegionRows([]);
+        setRevRegionData([]);
+        setRawProfitRegionRows([]);
+        setProfitRegionDataState([]);
         setFilters(newFilterState);
         setAppliedFilters({ ...newFilterState, _timestamp: Date.now() });
     };
@@ -723,6 +729,11 @@ export default function ExecutiveDashboard() {
         setParentKpiReady(false); // Re-block KFP on reset
         setTwcLoading(true);
         setProfitTrendLoading(true);
+        setTwcTrend([]);
+        setRawRevRegionRows([]);
+        setRevRegionData([]);
+        setRawProfitRegionRows([]);
+        setProfitRegionDataState([]);
         setFilters(defaultState);
         setAppliedFilters({ ...defaultState, _timestamp: Date.now() });
     };
@@ -732,6 +743,9 @@ export default function ExecutiveDashboard() {
     const latestCompletedKpiReqIdRef = useRef(0);
     const latestCompletedPrevReqIdRef = useRef(0);
     const latestCompletedPlReqIdRef = useRef(0);
+    const revRegionReqIdRef = useRef(0);
+    const profitRegionReqIdRef = useRef(0);
+    const twcReqIdRef = useRef(0);
     const [kpiData, setKpiData] = useState(null);
     const [prevKpiData, setPrevKpiData] = useState(null);
     const [kpiTargets, setKpiTargets] = useState({});
@@ -895,11 +909,13 @@ export default function ExecutiveDashboard() {
         if (!filterOptionsReady) return;
         if (!getExecTwcTrend) return;
         let cancelled = false;
+        const reqId = ++twcReqIdRef.current;
         setTwcLoading(true);
+        setTwcTrend([]);
 
         getExecTwcTrend(appliedFilters)
             .then(data => {
-                if (!cancelled) {
+                if (!cancelled && reqId === twcReqIdRef.current) {
                     const rows = getRows(data);
                     setTwcTrend(rows.map(r => {
                         const rawTr  = r.trade_receivables ?? r.total_receivables ?? r.receivables ?? r.tr;
@@ -941,9 +957,12 @@ export default function ExecutiveDashboard() {
                 }
             })
             .catch(err => {
-                if (!cancelled) console.error('[TWC Trend]', err.response?.status, err.response?.data || err.message);
+                if (!cancelled && reqId === twcReqIdRef.current) {
+                    setTwcTrend([]);
+                    console.error('[TWC Trend]', err.response?.status, err.response?.data || err.message);
+                }
             })
-            .finally(() => { if (!cancelled) setTwcLoading(false); });
+            .finally(() => { if (!cancelled && reqId === twcReqIdRef.current) setTwcLoading(false); });
 
         return () => { cancelled = true; };
     }, [appliedFilters, filterOptionsReady]);
@@ -1009,23 +1028,28 @@ export default function ExecutiveDashboard() {
         if (!filterOptionsReady || !revRegionInView) return;
         if (!getExecRevenueByRegion) return;
         let cancelled = false;
+        const reqId = ++revRegionReqIdRef.current;
+        setRawRevRegionRows([]);
+        setRevRegionData([]);
         getExecRevenueByRegion(appliedFilters)
             .then(data => {
-                if (!cancelled) {
-                    const rows = getRows(data);
-                    setRawRevRegionRows(rows);
-                    setRevRegionData(rows.map(r => {
-                        const rawVal = Number(r.revenue_aed ?? r.revenue ?? r.total_revenue ?? 0);
-                        const value  = Number((rawVal / 1_000_000).toFixed(2));
-                        return {
-                            name: r.region ?? r.country ?? r.country_name ?? '',
-                            value
-                        };
-                    }));
-                }
+                if (cancelled || reqId !== revRegionReqIdRef.current) return;
+                const rows = getRows(data);
+                setRawRevRegionRows(rows);
+                setRevRegionData(rows.map(r => {
+                    const rawVal = Number(r.revenue ?? r.total_revenue ?? r.revenue_aed ?? 0);
+                    const value  = Number((rawVal / 1_000_000).toFixed(2));
+                    return {
+                        name: r.region ?? r.country ?? r.country_name ?? '',
+                        value
+                    };
+                }));
             })
             .catch(err => {
-                if (!cancelled) console.error('[Revenue by Region API]', err.response?.status, err.response?.data || err.message);
+                if (cancelled || reqId !== revRegionReqIdRef.current) return;
+                setRawRevRegionRows([]);
+                setRevRegionData([]);
+                console.error('[Revenue by Region API]', err.response?.status, err.response?.data || err.message);
             });
         return () => { cancelled = true; };
     }, [appliedFilters, filterOptionsReady, revRegionInView]);
@@ -1035,26 +1059,31 @@ export default function ExecutiveDashboard() {
         if (!filterOptionsReady || !profitRegionInView) return;
         if (!getExecProfitabilityByRegion) return;
         let cancelled = false;
+        const reqId = ++profitRegionReqIdRef.current;
+        setRawProfitRegionRows([]);
+        setProfitRegionDataState([]);
         getExecProfitabilityByRegion(appliedFilters)
             .then(data => {
-                if (!cancelled) {
-                    const rows = getRows(data);
-                    setRawProfitRegionRows(rows);
-                    setProfitRegionDataState(rows.map(r => {
-                        const rawGp = Number(r.gross_profit_aed ?? r.gross_profit ?? r.gp ?? 0);
-                        const rawNp = Number(r.net_profit_aed ?? r.net_profit ?? r.np ?? 0);
-                        const gp = Number((rawGp / 1_000_000).toFixed(2));
-                        const np = Number((rawNp / 1_000_000).toFixed(2));
-                        return {
-                            name: r.region ?? r.country ?? r.country_name ?? '',
-                            gp,
-                            np
-                        };
-                    }));
-                }
+                if (cancelled || reqId !== profitRegionReqIdRef.current) return;
+                const rows = getRows(data);
+                setRawProfitRegionRows(rows);
+                setProfitRegionDataState(rows.map(r => {
+                    const rawGp = Number(r.gross_profit ?? r.gp ?? r.gross_profit_aed ?? 0);
+                    const rawNp = Number(r.net_profit ?? r.np ?? r.net_profit_aed ?? 0);
+                    const gp = Number((rawGp / 1_000_000).toFixed(2));
+                    const np = Number((rawNp / 1_000_000).toFixed(2));
+                    return {
+                        name: r.region ?? r.country ?? r.country_name ?? '',
+                        gp,
+                        np
+                    };
+                }));
             })
             .catch(err => {
-                if (!cancelled) console.error('[Profitability by Region API]', err.response?.status, err.response?.data || err.message);
+                if (cancelled || reqId !== profitRegionReqIdRef.current) return;
+                setRawProfitRegionRows([]);
+                setProfitRegionDataState([]);
+                console.error('[Profitability by Region API]', err.response?.status, err.response?.data || err.message);
             });
         return () => { cancelled = true; };
     }, [appliedFilters, filterOptionsReady, profitRegionInView]);
@@ -2131,7 +2160,7 @@ export default function ExecutiveDashboard() {
                             <Globe size={16} color="var(--clr-primary)" /> Revenue by Region
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span style={{ fontSize: '0.7rem', color: 'var(--clr-text-dim)', fontWeight: 600 }}>AED Million</span>
+                            <span style={{ fontSize: '0.7rem', color: 'var(--clr-text-dim)', fontWeight: 600 }}>{currency} Million</span>
                             <ChartMenu menuItems={[
                                 { icon: Eye, label: 'View All', action: () => openViewAll('rev_region') },
                                 { icon: FileText, label: 'Export Excel', action: () => handleRevRegionExport('excel') },
@@ -2242,7 +2271,10 @@ export default function ExecutiveDashboard() {
                 onClose={closeViewAll}
                 initialSection={viewAll.section}
                 filters={{
+                    as_of_date: appliedFilters.as_of_date || undefined,
                     as_on_date: appliedFilters.as_on_date || undefined,
+                    period_type: appliedFilters.period_type || 'PTD',
+                    reporting_currency: appliedFilters.reporting_currency || currency || 'AED',
                     legal_group_id: appliedFilters.legal_group_id || undefined,
                     legal_entity_id: appliedFilters.legal_entity_id || undefined,
                     parent_division_id: appliedFilters.parent_division_id || undefined,

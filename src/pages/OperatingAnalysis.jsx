@@ -2133,6 +2133,9 @@ export default function OperatingAnalysis() {
                                         ? response.results
                                         : [];
 
+                const isAedCurrency =
+                    String(activeOpexFilters?.reporting_currency || "AED").trim().toUpperCase() === "AED";
+
                 const normalizedRows =
                     rows.map(
                         (item) => ({
@@ -2142,17 +2145,17 @@ export default function OperatingAnalysis() {
 
                             actual:
                                 item?.actual_ptd ??
-                                item?.actual_ptd_aed ??
+                                (isAedCurrency ? item?.actual_ptd_aed : null) ??
                                 null,
 
                             target:
                                 item?.target_ptd ??
-                                item?.target_ptd_aed ??
+                                (isAedCurrency ? item?.target_ptd_aed : null) ??
                                 null,
 
                             variance:
                                 item?.variance_ptd ??
-                                item?.variance_ptd_aed ??
+                                (isAedCurrency ? item?.variance_ptd_aed : null) ??
                                 null,
 
                             variance_pct:
@@ -2478,6 +2481,8 @@ Only the View All API is refreshed.
                 viewAllType ===
                 "actual-vs-target"
             ) {
+                const isAedModal =
+                    String(normalizedFilters?.reporting_currency || activeOpexFilters?.reporting_currency || "AED").trim().toUpperCase() === "AED";
                 const normalizedRows =
                     rows.map(
                         (item) => ({
@@ -2486,17 +2491,17 @@ Only the View All API is refreshed.
 
                             actual:
                                 item?.actual_ptd ??
-                                item?.actual_ptd_aed ??
+                                (isAedModal ? item?.actual_ptd_aed : null) ??
                                 null,
 
                             target:
                                 item?.target_ptd ??
-                                item?.target_ptd_aed ??
+                                (isAedModal ? item?.target_ptd_aed : null) ??
                                 null,
 
                             variance:
                                 item?.variance_ptd ??
-                                item?.variance_ptd_aed ??
+                                (isAedModal ? item?.variance_ptd_aed : null) ??
                                 null,
 
                             variance_pct:
@@ -2848,14 +2853,8 @@ Only the View All API is refreshed.
                         selectedFilters
                     );
 
-                const [
-                    summaryResponse,
-                    categoryComparisonResponse,
-                    compositionResponse,
-                    categoryBreakdownResponse,
-                    monthlyResponse, reconciliationResponse,
-                ] =
-                    await Promise.all([
+                const results =
+                    await Promise.allSettled([
                         getOpexSummary(
                             apiFilters
                         ),
@@ -2878,6 +2877,24 @@ Only the View All API is refreshed.
 
                         getOpexReconciliation(apiFilters),
                     ]);
+
+                const extractSettled = (res) =>
+                    res?.status === "fulfilled" ? res.value : null;
+
+                const failedReasons = results
+                    .filter((res) => res?.status === "rejected")
+                    .map((res) => res.reason?.message || "Request failed");
+
+                const summaryResponse = extractSettled(results[0]);
+                const categoryComparisonResponse = extractSettled(results[1]);
+                const compositionResponse = extractSettled(results[2]);
+                const categoryBreakdownResponse = extractSettled(results[3]);
+                const monthlyResponse = extractSettled(results[4]);
+                const reconciliationResponse = extractSettled(results[5]);
+
+                if (failedReasons.length) {
+                    setError(`Some OPEX sections failed to refresh: ${failedReasons[0]}`);
+                }
 
                 /* =================================================
                    SUMMARY
@@ -3427,26 +3444,51 @@ Only the View All API is refreshed.
     ===================================================== */
 
     const handleResetFilters =
-        async () => {
+        async (resetFiltersFromChild = null) => {
 
             const latestPeriod =
                 getLatestPeriod(
                     filterOptions.periods
                 );
 
-            if (!latestPeriod) {
+            const resolvedPeriod =
+                Array.isArray(resetFiltersFromChild?.period) && resetFiltersFromChild.period.length > 0
+                    ? resetFiltersFromChild.period.map(String)
+                    : latestPeriod
+                        ? [String(latestPeriod)]
+                        : [];
+
+            if (!resolvedPeriod.length) {
                 return;
             }
+
+            const legalGroups = Array.isArray(filterOptions.legal_groups) ? filterOptions.legal_groups : [];
+            const fjGroupOption = legalGroups.find((opt) => {
+                const name = String(
+                    typeof opt === "object" && opt !== null
+                        ? opt.legal_group_name ?? opt.legal_group ?? opt.group_name ?? opt.name ?? opt.label ?? ""
+                        : opt ?? ""
+                );
+                return /\bfj\s*group\b/i.test(name);
+            }) || legalGroups[0];
+            const fjGroupId = fjGroupOption
+                ? String(typeof fjGroupOption === "object" ? (fjGroupOption.legal_group_id ?? fjGroupOption.id ?? fjGroupOption.value ?? "") : fjGroupOption)
+                : "";
 
             const resetFilters = {
 
                 year:
+                    resetFiltersFromChild?.year ||
                     getOptionValue(
                         filterOptions.years?.[0]
                     ) || "",
 
                 legal_group:
-                    [],
+                    Array.isArray(resetFiltersFromChild?.legal_group) && resetFiltersFromChild.legal_group.length > 0
+                        ? resetFiltersFromChild.legal_group.map(String)
+                        : fjGroupId
+                            ? [fjGroupId]
+                            : [],
 
                 legal_entity:
                     [],
@@ -3458,16 +3500,13 @@ Only the View All API is refreshed.
                     [],
 
                 period:
-                    [
-                        String(
-                            latestPeriod
-                        ),
-                    ],
+                    resolvedPeriod,
 
                 compare_with:
                     "",
 
                 reporting_currency:
+                    resetFiltersFromChild?.reporting_currency ||
                     filterOptions.default_reporting_currency ||
                     "AED",
             };
@@ -3734,6 +3773,10 @@ Only the View All API is refreshed.
                                 filterOptions
                             }
 
+                            selectedFilters={
+                                activeOpexFilters
+                            }
+
                             onApply={
                                 handleApplyFilters
                             }
@@ -3750,12 +3793,8 @@ Only the View All API is refreshed.
                              * clicking Apply.
                              */
 
-                            onChange={(filters) => {
-                                // Keep local/active filter state
-                                // updated without triggering APIs.
-                                setActiveOpexFilters(
-                                    filters
-                                );
+                            onChange={() => {
+                                // Draft selections remain local to Filters until Apply or Reset.
                             }}
 
                             isOperatingExpenses={true}
@@ -3962,6 +4001,9 @@ Only the View All API is refreshed.
                                     activeOpexFilters?.reporting_currency ||
                                     "AED"
                                 }
+
+                                filterOptions={filterOptions}
+                                parentAppliedFilters={activeOpexFilters}
 
                                 onViewAll={
                                     handleExpenseCategoryViewAll

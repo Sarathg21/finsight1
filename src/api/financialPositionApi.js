@@ -576,6 +576,7 @@ export async function exportFinancialPositionNetWorkingCapitalPdf(
             params,
             headers: getAuthHeaders(),
             responseType: "blob",
+            timeout: 120000,
         }
     );
 }
@@ -622,6 +623,7 @@ export async function exportFinancialPositionEquityViewAllPdf(
             params,
             headers: getAuthHeaders(),
             responseType: "blob",
+            timeout: 120000,
         }
     );
 }
@@ -668,6 +670,7 @@ export async function exportFinancialPositionEquityMonthlyByParentDivisionPdf(
             params,
             headers: getAuthHeaders(),
             responseType: "blob",
+            timeout: 120000,
         }
     );
 }
@@ -714,6 +717,7 @@ export async function exportFinancialPositionInvestmentsByParentDivisionPdf(
             params,
             headers: getAuthHeaders(),
             responseType: "blob",
+            timeout: 120000,
         }
     );
 }
@@ -760,6 +764,7 @@ export async function exportFinancialPositionInvestmentsMonthlyByParentDivisionP
             params,
             headers: getAuthHeaders(),
             responseType: "blob",
+            timeout: 120000,
         }
     );
 }
@@ -806,6 +811,7 @@ export async function exportFinancialPositionBorrowingsByParentDivisionPdf(
             params,
             headers: getAuthHeaders(),
             responseType: "blob",
+            timeout: 120000,
         }
     );
 }
@@ -852,6 +858,7 @@ export async function exportFinancialPositionBorrowingsMonthlyByParentDivisionPd
             params,
             headers: getAuthHeaders(),
             responseType: "blob",
+            timeout: 120000,
         }
     );
 }
@@ -898,6 +905,7 @@ export async function exportFinancialPositionCurrentAssetsLiabilitiesPdf(
             params,
             headers: getAuthHeaders(),
             responseType: "blob",
+            timeout: 120000,
         }
     );
 }

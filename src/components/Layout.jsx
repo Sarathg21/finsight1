@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Outlet, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import Sidebar from './Sidebar';
@@ -8,8 +8,30 @@ export default function Layout() {
   const auth = useAuth();
   const location = useLocation();
   const { user, loading } = auth || { user: null, loading: true };
-  // Sidebar is expanded by default on desktop; collapsed = drawer is CLOSED
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 768px)').matches : false
+  );
+  // Desktop sidebar is expanded by default; mobile drawer stays closed until toggled.
+  const [desktopCollapsed, setDesktopCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const mq = window.matchMedia('(max-width: 768px)');
+    const handleChange = (e) => {
+      setIsMobile(e.matches);
+      if (!e.matches) {
+        setMobileOpen(false);
+      }
+    };
+    setIsMobile(mq.matches);
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, []);
+
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [location.pathname]);
 
   if (loading) {
     return (
@@ -35,23 +57,36 @@ export default function Layout() {
     return <Navigate to="/login" replace />;
   }
 
-  const toggle = () => setSidebarOpen(o => !o);
-  const collapsed = !sidebarOpen;
+  const collapsed = isMobile ? false : desktopCollapsed;
+  const isMobileDrawerOpen = isMobile && mobileOpen;
+  const toggle = () => {
+    if (isMobile) {
+      setMobileOpen(o => !o);
+    } else {
+      setDesktopCollapsed(c => !c);
+    }
+  };
 
   const isAdminRoute = location.pathname.startsWith('/admin');
+  const layoutStyle = !isMobile && desktopCollapsed
+    ? { '--sidebar-w': 'var(--sidebar-collapsed)' }
+    : undefined;
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-slate-50">
-      {/* Mobile backdrop - only visible on small screens when sidebar open */}
-      <div
-        className={`sidebar-backdrop ${sidebarOpen ? 'visible' : ''}`}
-        onClick={() => setSidebarOpen(false)}
-      />
+    <div className="flex h-screen w-full overflow-hidden bg-slate-50" style={layoutStyle}>
+      {/* Mobile backdrop - mounted only when mobile drawer is open */}
+      {isMobileDrawerOpen && (
+        <div
+          className="sidebar-backdrop visible"
+          onClick={() => setMobileOpen(false)}
+        />
+      )}
 
       <Sidebar
         collapsed={collapsed}
         onToggle={toggle}
-        mobileOpen={sidebarOpen}
+        mobileOpen={isMobileDrawerOpen}
+        onNavigate={() => setMobileOpen(false)}
       />
 
       <div className="flex flex-col flex-1 min-w-0 h-screen overflow-hidden transition-all duration-300 ease-in-out relative">
