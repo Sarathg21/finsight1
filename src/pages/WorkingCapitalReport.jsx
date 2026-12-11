@@ -21055,6 +21055,11 @@ export default function WorkingCapitalReport() {
 
                 return rows;
             } catch (err) {
+                setViewAll((previous) => (
+                    previous
+                        ? { ...previous, rows: [], monthOnMonthRows: [] }
+                        : previous
+                ));
                 setError(
                     err?.response?.data
                         ?.detail ||

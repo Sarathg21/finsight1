@@ -3350,19 +3350,26 @@ export default function PLAnalytics() {
             statement: true,
         }));
         setErrors({});
+        setSummary(null);
+        setDataAsOf(null);
+        setTrendData([]);
+        setComparisonData([]);
+        setExpenseData(null);
+        setStatementData(null);
 
         // Load the data needed for the first useful screen first. The
         // comparison and expense endpoints are intentionally started after
         // KPI + statement responses have settled. This prevents five heavy
         // report queries from competing at the same moment on the backend,
         // while keeping every existing endpoint and filter parameter intact.
-        const loadOne = async (key, request, onSuccess) => {
+        const loadOne = async (key, request, onSuccess, onError) => {
             try {
                 const result = await request(f);
                 if (requestId !== dashboardRequestSequence.current) return;
                 if (result !== null && result !== undefined) onSuccess(result);
             } catch (err) {
                 if (requestId === dashboardRequestSequence.current) {
+                    onError?.();
                     setErrors(prev => ({
                         ...prev,
                         [key]: err?.message || 'Failed to load data',
@@ -3384,18 +3391,21 @@ export default function PLAnalytics() {
                 data?.report_date ??
                 null
             );
+        }, () => {
+            setSummary(null);
+            setDataAsOf(null);
         });
 
-        const statementTask = loadOne('statement', requestPLStatement, setStatementData);
-        const trendTask = loadOne('trend', requestPLTrend, setTrendData);
+        const statementTask = loadOne('statement', requestPLStatement, setStatementData, () => setStatementData(null));
+        const trendTask = loadOne('trend', requestPLTrend, setTrendData, () => setTrendData([]));
 
         // Start secondary visualisations after the KPI and statement requests
         // finish. Trend remains independent and does not block this handoff.
         Promise.all([summaryTask, statementTask]).then(() => {
             if (requestId !== dashboardRequestSequence.current) return;
 
-            loadOne('comparison', requestPLComparison, setComparisonData);
-            loadOne('expenseBreakdown', requestPLExpenseBreakdown, setExpenseData);
+            loadOne('comparison', requestPLComparison, setComparisonData, () => setComparisonData([]));
+            loadOne('expenseBreakdown', requestPLExpenseBreakdown, setExpenseData, () => setExpenseData(null));
         });
 
         // Keep the function fire-and-forget to preserve the existing Apply,

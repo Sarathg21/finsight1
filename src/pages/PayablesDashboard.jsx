@@ -29963,6 +29963,7 @@ function PayablesViewAll({
 
     const [viewAllKpis, setViewAllKpis] = useState({});
     const [viewAllAgingSummary, setViewAllAgingSummary] = useState([]);
+    const [viewAllKpiFailed, setViewAllKpiFailed] = useState(false);
 
     const [
         serverMeta,
@@ -30475,6 +30476,9 @@ function PayablesViewAll({
     useEffect(() => {
         let cancelled = false;
         const loadFilteredKpis = async () => {
+            setViewAllKpiFailed(false);
+            setViewAllKpis({});
+            setViewAllAgingSummary([]);
             try {
                 // Always request the full dashboard KPI snapshot, including on
                 // first open when the user has not changed any View All filters.
@@ -30514,12 +30518,13 @@ function PayablesViewAll({
                 } else {
                     setViewAllAgingSummary([]);
                 }
-                // Always restart after the initial request settles. If the API
-                // does not return KPI fields, render the main dashboard snapshot
-                // below rather than letting an empty object hide those values.
             } catch (error) {
                 console.error("Payables filtered KPI request failed", error);
-                // mainKpis remains available as a fallback when this request fails.
+                if (!cancelled) {
+                    setViewAllKpiFailed(true);
+                    setViewAllKpis({});
+                    setViewAllAgingSummary([]);
+                }
             }
         };
         loadFilteredKpis();
@@ -31032,7 +31037,9 @@ function PayablesViewAll({
                 ? viewAllKpis.kpis
                 : viewAllKpis && Object.keys(viewAllKpis).length
                     ? viewAllKpis
-                    : mainKpis?.kpis ?? mainKpis?.data?.kpis ?? data?.kpis ?? mainKpis ?? {};
+                    : viewAllKpiFailed
+                        ? {}
+                        : (mainKpis?.kpis ?? mainKpis?.data?.kpis ?? data?.kpis ?? mainKpis ?? {});
         const numeric = (value) => {
             if (value === null || value === undefined || value === "") return null;
             const parsed = Number(String(value).replace(/,/g, ""));
@@ -31089,7 +31096,7 @@ function PayablesViewAll({
             : ["0_30", "31_60", "61_90", "91_120", "121_180", "181_365", "above_365"]
                 .reduce((sum, key) => sum + Number(totals[key] || 0), 0);
         return totals;
-    }, [kpiRows, viewAllAgingSummary, viewAllKpis, mainKpis, data?.kpis]);
+    }, [kpiRows, viewAllAgingSummary, viewAllKpis, viewAllKpiFailed, mainKpis, data?.kpis]);
 
     /* ============================================================ 
        SUMMARY VALUES 
@@ -31100,14 +31107,16 @@ function PayablesViewAll({
     const firstPopulatedKpiObject = (...candidates) => candidates.find((candidate) =>
         candidate && typeof candidate === "object" && !Array.isArray(candidate) && Object.keys(candidate).length > 0
     ) || {};
-    const backendKpis = firstPopulatedKpiObject(
-        viewAllKpis?.kpis,
-        viewAllKpis,
-        mainKpis?.kpis,
-        mainKpis?.data?.kpis,
-        data?.kpis,
-        mainKpis
-    );
+    const backendKpis = viewAllKpiFailed
+        ? {}
+        : firstPopulatedKpiObject(
+            viewAllKpis?.kpis,
+            viewAllKpis,
+            mainKpis?.kpis,
+            mainKpis?.data?.kpis,
+            data?.kpis,
+            mainKpis
+        );
 
     const hasBackendKpi = (key) =>
         backendKpis?.[key] !== undefined &&

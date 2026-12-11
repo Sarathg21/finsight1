@@ -17869,7 +17869,7 @@ export default function FinancialPosition() {
     const equityTooltipRef = useRef(null);
     const nwcTooltipRef = useRef(null);
     const [error, setError] = useState("");
-    const [dashboard, setDashboard] = useState({
+    const emptyDashboardState = {
         kpis: [],
         composition: { totalCurrentAssets: null, totalCurrentLiabilities: null, currentAssets: [], currentLiabilities: [] },
         equity: null,
@@ -17878,7 +17878,8 @@ export default function FinancialPosition() {
         investmentsMonthly: [],
         nwcParent: [],
         nwcTrend: [],
-    });
+    };
+    const [dashboard, setDashboard] = useState(emptyDashboardState);
 
     const [modal, setModal] = useState(null);
     const [modalFilters, setModalFilters] = useState(defaultFilters);
@@ -18000,6 +18001,7 @@ export default function FinancialPosition() {
         let cancelled = false;
         setLoading(true);
         setError("");
+        setDashboard(emptyDashboardState);
 
         const key = JSON.stringify(appliedApiFilters);
         const pendingRequests = [];
@@ -18014,7 +18016,7 @@ export default function FinancialPosition() {
          *
          * Do not let a slow/failed endpoint block the other charts.
          */
-        const loadSection = (requestKey, requestFn, updateFn, sectionName) => {
+        const loadSection = (requestKey, requestFn, updateFn, sectionName, clearFn) => {
             const promise = requestOnce(`${requestKey}:${key}`, requestFn)
                 .then((response) => {
                     if (cancelled) return;
@@ -18023,6 +18025,7 @@ export default function FinancialPosition() {
                 .catch((err) => {
                     if (cancelled) return;
                     console.error(`[Financial Position] ${sectionName} failed`, err);
+                    clearFn?.();
                     setError((previous) => previous || getErrorMessage(err, `Unable to load ${sectionName}.`));
                 });
             pendingRequests.push(promise);
@@ -18033,12 +18036,13 @@ export default function FinancialPosition() {
         // no as-on date, skip only these calls (they would just return HTTP 422) and
         // explain why. All other sections load exactly as before.
         const hasCalendarDate = Boolean(appliedApiFilters.calendar_date);
-        const loadDateSection = (requestKey, requestFn, updateFn, sectionName) => {
+        const loadDateSection = (requestKey, requestFn, updateFn, sectionName, clearFn) => {
             if (!hasCalendarDate) {
+                clearFn?.();
                 setError((previous) => previous || "No as-on date is available for your access scope, so some sections cannot be loaded.");
                 return;
             }
-            loadSection(requestKey, requestFn, updateFn, sectionName);
+            loadSection(requestKey, requestFn, updateFn, sectionName, clearFn);
         };
 
         setKpiLoading(true);
@@ -18061,21 +18065,24 @@ export default function FinancialPosition() {
             "composition",
             () => getFinancialPositionCurrentAssetsLiabilitiesComposition(appliedApiFilters),
             (response) => setDashboard((previous) => ({ ...previous, composition: normalizeComposition(response) })),
-            "Current Assets / Liabilities composition"
+            "Current Assets / Liabilities composition",
+            () => setDashboard((previous) => ({ ...previous, composition: emptyDashboardState.composition }))
         );
 
         loadSection(
             "equity",
             () => getFinancialPositionEquityContribution(appliedApiFilters),
             (response) => setDashboard((previous) => ({ ...previous, equity: normalizeEquity(response) })),
-            "Equity Contribution"
+            "Equity Contribution",
+            () => setDashboard((previous) => ({ ...previous, equity: null }))
         );
 
         loadSection(
             "investments",
             () => getFinancialPositionInvestmentsByParentDivision(appliedApiFilters),
             (response) => setDashboard((previous) => ({ ...previous, investments: normalizeInvestmentRows(response) })),
-            "Investments by Parent Division"
+            "Investments by Parent Division",
+            () => setDashboard((previous) => ({ ...previous, investments: [] }))
         );
 
         // NWC Parent Division uses the dedicated NWC View All response.
@@ -18088,7 +18095,8 @@ export default function FinancialPosition() {
                 ...previous,
                 nwcParent: normalizeNwcParentRows(response),
             })),
-            "Net Working Capital by Parent Division"
+            "Net Working Capital by Parent Division",
+            () => setDashboard((previous) => ({ ...previous, nwcParent: [] }))
         );
 
         // Borrowing Position: /api/financial-position/borrowings/by-parent-division
@@ -18096,7 +18104,8 @@ export default function FinancialPosition() {
             "borrowings",
             () => getFinancialPositionBorrowingsByParentDivision(appliedApiFilters),
             (response) => setDashboard((previous) => ({ ...previous, borrowings: normalizeBorrowingRows(response) })),
-            "Borrowing Position"
+            "Borrowing Position",
+            () => setDashboard((previous) => ({ ...previous, borrowings: [] }))
         );
 
         // Month-on-Month NWC uses the dedicated monthly Parent Division response.
@@ -18108,7 +18117,8 @@ export default function FinancialPosition() {
                 ...previous,
                 investmentsMonthly: normalizeNwcMonthlyRows(response),
             })),
-            "Net Working Capital monthly trend"
+            "Net Working Capital monthly trend",
+            () => setDashboard((previous) => ({ ...previous, investmentsMonthly: [] }))
         );
 
         // Dedicated Net Working Capital Trend endpoint.
@@ -18121,7 +18131,8 @@ export default function FinancialPosition() {
                 ...previous,
                 nwcTrend: normalizeNwcTrend(response),
             })),
-            "Net Working Capital trend"
+            "Net Working Capital trend",
+            () => setDashboard((previous) => ({ ...previous, nwcTrend: [] }))
         );
 
         // Keep chart/table loading states active until the requests for this filter
@@ -18140,6 +18151,7 @@ export default function FinancialPosition() {
 
         setModalLoading(true);
         setModalError("");
+        setModalData({});
 
         try {
             if (type === "assets" || type === "liabilities") {
@@ -18201,6 +18213,7 @@ export default function FinancialPosition() {
                 setModalData((prev) => ({ ...prev, borrowings: normalizeBorrowingRows(response) }));
             }
         } catch (err) {
+            setModalData({});
             setModalError(getErrorMessage(err, "Unable to load this detail view."));
         } finally {
             setModalLoading(false);
@@ -18323,6 +18336,7 @@ export default function FinancialPosition() {
                 setModalData((prev) => ({ ...prev, borrowingsMonthly: normalizeMonthly(response, "borrowing") }));
             }
         } catch (err) {
+            setModalData({});
             setModalError(getErrorMessage(err, "Unable to load monthly data."));
         }
     };
@@ -18438,6 +18452,10 @@ export default function FinancialPosition() {
     const handleApply = () => setAppliedFilters({ ...filters });
 
     const handleReset = () => {
+        setError("");
+        setGroupSpecificLegalEntities({});
+        setMainParentDivisionCache({});
+        setMainSubDivisionCache({});
         const snapshot = initialSnapshotRef.current;
         if (snapshot?.options) {
             setFilterOptions(snapshot.options);
