@@ -564,6 +564,47 @@ export default function InventoryOverview() {
   // API STATE & LOGIC
   // ============================================================
 
+  const formatInventoryApiDate = (rawVal) => {
+    if (!rawVal || rawVal === "All" || rawVal === "") return null;
+    const raw = String(rawVal).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+    if (/^\d{2}-\d{2}-\d{4}$/.test(raw)) {
+      const [d, m, y] = raw.split('-');
+      return `${y}-${m}-${d}`;
+    }
+    const d = new Date(raw);
+    if (!isNaN(d.getTime())) {
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+    return null;
+  };
+
+  const mapInventoryDetailItem = (item, idx) => ({
+    id: `${item.legal_entity_name || item.legal_entity || 'le'}-${item.item_code || idx}-${idx}`,
+    legal_entity: item.legal_entity_name || (typeof item.legal_entity === 'object' ? item.legal_entity?.name : item.legal_entity) || "-",
+    legal_entity_id: item.legal_entity_id !== undefined ? String(item.legal_entity_id) : (typeof item.legal_entity === 'object' ? String(item.legal_entity?.id || '') : ''),
+    parent_division: item.parent_division_name || (typeof item.parent_division === 'object' ? item.parent_division?.name : item.parent_division) || "-",
+    parent_division_id: item.parent_division_id !== undefined ? String(item.parent_division_id) : (typeof item.parent_division === 'object' ? String(item.parent_division?.id || '') : ''),
+    subdivision: item.subdivision_name || (typeof item.subdivision === 'object' ? item.subdivision?.name : item.subdivision) || "-",
+    subdivision_id: item.subdivision_id !== undefined ? String(item.subdivision_id) : (typeof item.subdivision === 'object' ? String(item.subdivision?.id || '') : ''),
+    subinventory: item.subinventory_name || item.subinventory || item.business_unit || "-",
+    subinventory_id: item.subinventory_id !== undefined ? String(item.subinventory_id) : (typeof item.subinventory === 'object' ? String(item.subinventory?.id || '') : ''),
+    item_code: item.item_code || "-",
+    item_description: item.item_description || "-",
+    quantity: item.quantity !== undefined && item.quantity !== null ? Number(item.quantity) : 0,
+    total_stock_value: item.total_stock_value !== undefined && item.total_stock_value !== null ? Number(item.total_stock_value) : (item.inventory_value || 0),
+    aging_0_30: item.aging_0_30 !== undefined && item.aging_0_30 !== null ? Number(item.aging_0_30) : 0,
+    aging_31_60: item.aging_31_60 !== undefined && item.aging_31_60 !== null ? Number(item.aging_31_60) : 0,
+    aging_61_90: item.aging_61_90 !== undefined && item.aging_61_90 !== null ? Number(item.aging_61_90) : 0,
+    aging_91_120: item.aging_91_120 !== undefined && item.aging_91_120 !== null ? Number(item.aging_91_120) : 0,
+    aging_121_180: item.aging_121_180 !== undefined && item.aging_121_180 !== null ? Number(item.aging_121_180) : 0,
+    aging_181_365: item.aging_181_365 !== undefined && item.aging_181_365 !== null ? Number(item.aging_181_365) : 0,
+    aging_366_730: item.aging_366_730 !== undefined && item.aging_366_730 !== null ? Number(item.aging_366_730) : 0,
+    aging_above_730: item.aging_above_730 !== undefined && item.aging_above_730 !== null ? Number(item.aging_above_730) : 0,
+    days: item.dio || item.days || "-",
+    avg_inv_value: item.avg_inv_value || item.average_inventory_value || "-",
+  });
+
   const handleExport = async (type, section = null, customFilters = null, drilldownFilters = null) => {
     if (!canExportInventory) {
       toast.error("You do not have permission to export inventory data.");
@@ -576,20 +617,7 @@ export default function InventoryOverview() {
     const toastId = toast.loading(`Exporting ${section || 'data'}...`);
     try {
       const activeF = customFilters || appliedFilters;
-      let formattedDate = null;
-      if (activeF.asOnDate && activeF.asOnDate !== "All" && activeF.asOnDate !== "") {
-        const raw = String(activeF.asOnDate).trim();
-        if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) formattedDate = raw;
-        else if (/^\d{2}-\d{2}-\d{4}$/.test(raw)) {
-          const [d, m, y] = raw.split('-');
-          formattedDate = `${y}-${m}-${d}`;
-        } else {
-          const d = new Date(raw);
-          if (!isNaN(d.getTime())) {
-            formattedDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-          }
-        }
-      }
+      const formattedDate = formatInventoryApiDate(activeF.asOnDate);
       
       const apiFilters = {};
       const expLg = toApiLegalGroupId(activeF.legalGroup);
@@ -607,7 +635,20 @@ export default function InventoryOverview() {
       if (formattedDate) apiFilters.as_on_date = formattedDate;
 
       // Merge any drilldown filters (aging_bucket, drilldown_parent_division_id, etc.)
-      const activeDrilldown = drilldownFilters || {};
+      const activeDrilldown = { ...(drilldownFilters || {}) };
+      if (activeDrilldown.aging_bucket) {
+        activeDrilldown.aging_bucket = toAgingBucketCode(activeDrilldown.aging_bucket);
+      }
+      const expDrillPd = activeDrilldown.drilldown_parent_division_id ?? activeDrilldown.parent_division_id;
+      if (expDrillPd) {
+        activeDrilldown.drilldown_parent_division_id = resolveDrilldownId(expDrillPd, 'parentDivisions', mockData);
+        delete activeDrilldown.parent_division_id;
+      }
+      const expDrillSd = activeDrilldown.drilldown_subdivision_id ?? activeDrilldown.subdivision_id;
+      if (expDrillSd) {
+        activeDrilldown.drilldown_subdivision_id = resolveDrilldownId(expDrillSd, 'subdivisions', mockData);
+        delete activeDrilldown.subdivision_id;
+      }
       const exportFilters = section ? { ...apiFilters, ...activeDrilldown, section } : { ...apiFilters, ...activeDrilldown };
       const response = await getInventoryExport(type, exportFilters);
       const blob = new Blob([response.data]);
@@ -794,6 +835,10 @@ const [loading, setLoading] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
   const [detailPage, setDetailPage] = useState(0);
   const [detailPageSize, setDetailPageSize] = useState(15);
+  const [inlinePageItems, setInlinePageItems] = useState(null);
+  const [inlinePageTotal, setInlinePageTotal] = useState(null);
+  const [inlinePageLoading, setInlinePageLoading] = useState(false);
+  const inlineDetailsSeqRef = useRef(0);
   const [parentDivViewMode, setParentDivViewMode] = useState("month"); // "month" | "mom"
   const [hoveredAgingSegment, setHoveredAgingSegment] = useState(null);
   const [hoveredParentDivSegment, setHoveredParentDivSegment] = useState(null);
@@ -810,6 +855,8 @@ const [loading, setLoading] = useState(true);
     setViewAllModal(null);
     setShowViewAll(false);
     setViewAllSearch("");
+    setDebouncedModalSearch("");
+    setModalDetailPage(0);
     setViewAllDetailFilters({});
   }, []);
   const {
@@ -1006,6 +1053,8 @@ const [loading, setLoading] = useState(true);
     setViewAllModal(viewType);
     setShowViewAll(true);
     setModalDetailPage(0);
+    setModalApiItems(null);
+    setModalApiData(null);
   };
 
   const resolveDrilldownId = (idOrName, filterKey, mockDataRef) => {
@@ -1209,8 +1258,12 @@ const [loading, setLoading] = useState(true);
     asOnDate: 'All',
   });
   const [modalApiItems, setModalApiItems] = useState(null);
-    const [modalApiData, setModalApiData] = useState(null);
+  const [modalApiData, setModalApiData] = useState(null);
   const [modalDetailsLoading, setModalDetailsLoading] = useState(false);
+  const [debouncedModalSearch, setDebouncedModalSearch] = useState("");
+  const modalDetailsSeqRef = useRef(0);
+  const modalDashCacheRef = useRef({ key: null, data: { dashKpis: null, dashAging: null } });
+  const mockDataRef = useRef(null);
   const getDefaultKpis = (cur = "AED") => [
     {
       key: "total_inv",
@@ -1403,6 +1456,7 @@ const [loading, setLoading] = useState(true);
     locations: [],
     allLocations: [],
     details: [],
+    detailsTotal: 0,
     turnoverDioTrend: { labels: [], turnover: [], dio: [] },
     reporting_currency: "AED",
     dataAsOf: new Date().toISOString().split('T')[0]
@@ -2589,32 +2643,9 @@ const [loading, setLoading] = useState(true);
 
               let details = [];
               if (detailsRes && detailsRes.data && detailsRes.data.items) {
-                  details = detailsRes.data.items.map((item, idx) => ({
-                      id: `${item.legal_entity_name || item.legal_entity || 'le'}-${item.item_code || idx}-${idx}`,
-                      legal_entity: item.legal_entity_name || (typeof item.legal_entity === 'object' ? item.legal_entity?.name : item.legal_entity) || "-",
-                      legal_entity_id: item.legal_entity_id !== undefined ? String(item.legal_entity_id) : (typeof item.legal_entity === 'object' ? String(item.legal_entity?.id || '') : ''),
-                      parent_division: item.parent_division_name || (typeof item.parent_division === 'object' ? item.parent_division?.name : item.parent_division) || "-",
-                      parent_division_id: item.parent_division_id !== undefined ? String(item.parent_division_id) : (typeof item.parent_division === 'object' ? String(item.parent_division?.id || '') : ''),
-                      subdivision: item.subdivision_name || (typeof item.subdivision === 'object' ? item.subdivision?.name : item.subdivision) || "-",
-                      subdivision_id: item.subdivision_id !== undefined ? String(item.subdivision_id) : (typeof item.subdivision === 'object' ? String(item.subdivision?.id || '') : ''),
-                      subinventory: item.subinventory_name || item.subinventory || item.business_unit || "-",
-                      subinventory_id: item.subinventory_id !== undefined ? String(item.subinventory_id) : (typeof item.subinventory === 'object' ? String(item.subinventory?.id || '') : ''),
-                      item_code: item.item_code || "-",
-                      item_description: item.item_description || "-",
-                      quantity: item.quantity !== undefined && item.quantity !== null ? Number(item.quantity) : 0,
-                      total_stock_value: item.total_stock_value !== undefined && item.total_stock_value !== null ? Number(item.total_stock_value) : (item.inventory_value || 0),
-                      aging_0_30: item.aging_0_30 !== undefined && item.aging_0_30 !== null ? Number(item.aging_0_30) : 0,
-                      aging_31_60: item.aging_31_60 !== undefined && item.aging_31_60 !== null ? Number(item.aging_31_60) : 0,
-                      aging_61_90: item.aging_61_90 !== undefined && item.aging_61_90 !== null ? Number(item.aging_61_90) : 0,
-                      aging_91_120: item.aging_91_120 !== undefined && item.aging_91_120 !== null ? Number(item.aging_91_120) : 0,
-                      aging_121_180: item.aging_121_180 !== undefined && item.aging_121_180 !== null ? Number(item.aging_121_180) : 0,
-                      aging_181_365: item.aging_181_365 !== undefined && item.aging_181_365 !== null ? Number(item.aging_181_365) : 0,
-                      aging_366_730: item.aging_366_730 !== undefined && item.aging_366_730 !== null ? Number(item.aging_366_730) : 0,
-                      aging_above_730: item.aging_above_730 !== undefined && item.aging_above_730 !== null ? Number(item.aging_above_730) : 0,
-                      days: item.dio || item.days || "-",
-                      avg_inv_value: item.avg_inv_value || item.average_inventory_value || "-",
-                  }));
+                  details = detailsRes.data.items.map(mapInventoryDetailItem);
               }
+              const detailsTotalCount = Number(detailsRes?.data?.total ?? details.length);
 
               const dedupeOptions = (arr) => {
                 const seen = new Set();
@@ -2643,7 +2674,7 @@ const [loading, setLoading] = useState(true);
               const backendDates = fData.as_on_dates || fData.dates || fData.available_dates || [];
 
               setLoadError(null);
-              setMockData({
+              const nextMockData = {
                   filters: {
                       legalGroups: resolveLegalGroups(backendGroups),
                       legalEntities: resolveLegalEntities(backendEntities, { details, allDivisions, allSubdivisions, allLocations, locations }, appliedFilters),
@@ -2666,11 +2697,14 @@ const [loading, setLoading] = useState(true);
                   locations,
                   allLocations,
                   details,
+                  detailsTotal: detailsTotalCount,
                   totalInventory: Number(dData.kpis?.total_inventory || 0),
                   rawKpis: dData.kpis || null,
                   reporting_currency: dData.reporting_currency || dData.currency || appliedFilters.currency || "AED",
                   dataAsOf: dData.as_on_date || dData.kpis?.as_on_date || fData.as_on_date || dData.data_as_of || dData.dataAsOf || fData.data_as_of || (new Date().toISOString().split('T')[0])
-              });
+              };
+              mockDataRef.current = nextMockData;
+              setMockData(nextMockData);
           } catch (err) {
               if (currentSeq === loadDataReqSeqRef.current) {
                   console.error(err);
@@ -2687,6 +2721,64 @@ const [loading, setLoading] = useState(true);
   useEffect(() => {
       loadData();
   }, [loadData]);
+
+  // Debounce Line-Item Details search so backend /inventory/view-all search runs smoothly across all records
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedModalSearch(String(viewAllSearch || "").trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [viewAllSearch]);
+
+  // Server-side pagination for inline Inventory Detailed View beyond page 1
+  useEffect(() => {
+    if (detailPage === 0) {
+      setInlinePageItems(null);
+      setInlinePageTotal(null);
+      setInlinePageLoading(false);
+      return;
+    }
+    let active = true;
+    const reqSeq = ++inlineDetailsSeqRef.current;
+    const fetchInlinePage = async () => {
+      setInlinePageLoading(true);
+      try {
+        const apiFilters = {
+          page: detailPage + 1,
+          page_size: Math.min(500, Math.max(1, Number(detailPageSize) || 15)),
+        };
+        const lg = toApiLegalGroupId(appliedFilters.legalGroup);
+        if (lg) apiFilters.legal_group_id = lg;
+        const le = toApiIdList(appliedFilters.legalEntity);
+        if (le) apiFilters.legal_entity_id = le;
+        const pd = toApiIdList(appliedFilters.parentDivision);
+        if (pd) apiFilters.parent_division_id = pd;
+        const sd = toApiIdList(appliedFilters.subdivision);
+        if (sd) apiFilters.subdivision_id = sd;
+        const si = toApiIdList(appliedFilters.subinventory);
+        if (si) apiFilters.subinventory_id = si;
+        if (appliedFilters.currency && appliedFilters.currency !== "All") apiFilters.reporting_currency = appliedFilters.currency;
+        const formattedDate = formatInventoryApiDate(appliedFilters.asOnDate);
+        if (formattedDate) apiFilters.as_on_date = formattedDate;
+
+        const res = await getInventoryDetails(apiFilters);
+        if (!active || reqSeq !== inlineDetailsSeqRef.current) return;
+        const rawItems = Array.isArray(res?.data?.items) ? res.data.items : [];
+        setInlinePageItems(rawItems.map(mapInventoryDetailItem));
+        setInlinePageTotal(Number(res?.data?.total ?? rawItems.length));
+      } catch (err) {
+        if (active && reqSeq === inlineDetailsSeqRef.current) {
+          console.error("Failed to fetch inline inventory page", err);
+        }
+      } finally {
+        if (active && reqSeq === inlineDetailsSeqRef.current) {
+          setInlinePageLoading(false);
+        }
+      }
+    };
+    fetchInlinePage();
+    return () => { active = false; };
+  }, [appliedFilters, detailPage, detailPageSize]);
   // Sync modalDetailsFilters when viewAllModal opens
   useEffect(() => {
     if (viewAllModal === "details" || showViewAll) {
@@ -2717,31 +2809,21 @@ const [loading, setLoading] = useState(true);
     }
   }, [viewAllModal, showViewAll]);
 
-  // Fetch updated records for modal when modalDetailsFilters change
+  // Fetch server-paginated records for modal when filters, drilldowns, search, or pagination change
+  const effectiveModalDetailsSearch = modalActiveTab === "details" ? debouncedModalSearch : "";
   useEffect(() => {
     if (!viewAllModal && !showViewAll) return;
     let isMounted = true;
+    const reqSeq = ++modalDetailsSeqRef.current;
     const fetchDetailsForModal = async () => {
       setModalDetailsLoading(true);
       try {
-        let formattedDate = null;
-        if (modalDetailsFilters.asOnDate && modalDetailsFilters.asOnDate !== "All" && modalDetailsFilters.asOnDate !== "") {
-          const raw = String(modalDetailsFilters.asOnDate).trim();
-          if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) formattedDate = raw;
-          else if (/^\d{2}-\d{2}-\d{4}$/.test(raw)) {
-            const [d, m, y] = raw.split('-');
-            formattedDate = `${y}-${m}-${d}`;
-          } else {
-            const d = new Date(raw);
-            if (!isNaN(d.getTime())) {
-              formattedDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-            }
-          }
-        }
+        const formattedDate = formatInventoryApiDate(modalDetailsFilters.asOnDate);
+        const safePageSize = Math.min(500, Math.max(1, Number(modalDetailPageSize) || 15));
         const apiFilters = {
-          page: 1,
-          page_size: 500,
-          limit: 500,
+          page: modalDetailPage + 1,
+          page_size: safePageSize,
+          limit: safePageSize,
         };
         const effectiveLegalGroup = toApiLegalGroupId(modalDetailsFilters.legalGroup) || toApiLegalGroupId(appliedFilters.legalGroup) || toApiLegalGroupId(filters.legalGroup);
         const effectiveLegalEntity = toApiIdList(modalDetailsFilters.legalEntity) || toApiIdList(appliedFilters.legalEntity) || toApiIdList(filters.legalEntity);
@@ -2754,86 +2836,89 @@ const [loading, setLoading] = useState(true);
         if (effectiveParentDivision) apiFilters.parent_division_id = effectiveParentDivision;
         if (effectiveSubdivision) apiFilters.subdivision_id = effectiveSubdivision;
         if (effectiveSubinventory) apiFilters.subinventory_id = effectiveSubinventory;
-        if (appliedFilters.currency && appliedFilters.currency !== "All") apiFilters.reporting_currency = appliedFilters.currency;
+        const effectiveCurrency = (modalDetailsFilters.currency && modalDetailsFilters.currency !== "All")
+          ? modalDetailsFilters.currency
+          : appliedFilters.currency;
+        if (effectiveCurrency && effectiveCurrency !== "All") apiFilters.reporting_currency = effectiveCurrency;
         if (formattedDate) apiFilters.as_on_date = formattedDate;
 
         // ── Apply Drilldown Filters to API (per Madam's confirmed parameter spec) ──
-        // Aging bucket
         if (viewAllDetailFilters.aging_bucket) {
           apiFilters.aging_bucket = toAgingBucketCode(viewAllDetailFilters.aging_bucket);
         }
-        // Slow Moving: slow_moving=true → backend: aging_366_730 + aging_above_730 > 0
         if (viewAllDetailFilters.slow_moving) {
           apiFilters.slow_moving = true;
         }
-        // Parent Division drilldown (separate from global parent_division_id filter)
-        if (viewAllDetailFilters.drilldown_parent_division_id) {
-          apiFilters.drilldown_parent_division_id = viewAllDetailFilters.drilldown_parent_division_id;
+        const drillPd = viewAllDetailFilters.drilldown_parent_division_id ?? viewAllDetailFilters.parent_division_id;
+        if (drillPd != null && drillPd !== "") {
+          apiFilters.drilldown_parent_division_id = resolveDrilldownId(drillPd, 'parentDivisions', mockDataRef.current);
         }
-        // Subdivision drilldown (separate from global subdivision_id filter)
-        if (viewAllDetailFilters.drilldown_subdivision_id) {
-          apiFilters.drilldown_subdivision_id = viewAllDetailFilters.drilldown_subdivision_id;
+        const drillSd = viewAllDetailFilters.drilldown_subdivision_id ?? viewAllDetailFilters.subdivision_id;
+        if (drillSd != null && drillSd !== "") {
+          apiFilters.drilldown_subdivision_id = resolveDrilldownId(drillSd, 'subdivisions', mockDataRef.current);
         }
-        // Subinventory drilldown (confirmed multi-select ID param)
         if (viewAllDetailFilters.subinventory_id || viewAllDetailFilters.subinventory) {
           apiFilters.subinventory_id = viewAllDetailFilters.subinventory_id || viewAllDetailFilters.subinventory;
         }
-        // Legal entity drilldown
         if (viewAllDetailFilters.legal_entity_id) {
           apiFilters.legal_entity_id = viewAllDetailFilters.legal_entity_id;
         }
-        // Trend drilldown: as_on_date directly from trend point (overrides modal date)
         if (viewAllDetailFilters.as_on_date) {
           apiFilters.as_on_date = toApiDate(viewAllDetailFilters.as_on_date);
         }
+        if (effectiveModalDetailsSearch) {
+          apiFilters.search = effectiveModalDetailsSearch;
+        }
 
         const dashApiFilters = { ...apiFilters };
-          delete dashApiFilters.page;
-          delete dashApiFilters.page_size;
-          delete dashApiFilters.limit;
+        delete dashApiFilters.page;
+        delete dashApiFilters.page_size;
+        delete dashApiFilters.limit;
+        delete dashApiFilters.search;
+        const dashFilterKey = JSON.stringify(dashApiFilters);
+        const canReuseDashCache = modalDashCacheRef.current.key === dashFilterKey;
 
-          const [res, dashRes] = await Promise.all([
-            getInventoryDetails(apiFilters),
-            getInventoryDashboard(dashApiFilters).catch(() => ({ data: {} }))
-          ]);
-        if (isMounted && res.data?.items) {
-          setModalApiData({ ...res.data, dashKpis: dashRes.data?.kpis || null, dashAging: dashRes.data?.aging_summary || null });
-            const mapped = res.data.items.map((item, idx) => ({
-            id: `${item.legal_entity_name || item.legal_entity || 'le'}-${item.item_code || idx}-${idx}`,
-            legal_entity: item.legal_entity_name || (typeof item.legal_entity === 'object' ? item.legal_entity?.name : item.legal_entity) || "-",
-            legal_entity_id: item.legal_entity_id !== undefined ? String(item.legal_entity_id) : (typeof item.legal_entity === 'object' ? String(item.legal_entity?.id || '') : ''),
-            parent_division: item.parent_division_name || (typeof item.parent_division === 'object' ? item.parent_division?.name : item.parent_division) || "-",
-            parent_division_id: item.parent_division_id !== undefined ? String(item.parent_division_id) : (typeof item.parent_division === 'object' ? String(item.parent_division?.id || '') : ''),
-            subdivision: item.subdivision_name || (typeof item.subdivision === 'object' ? item.subdivision?.name : item.subdivision) || "-",
-            subdivision_id: item.subdivision_id !== undefined ? String(item.subdivision_id) : (typeof item.subdivision === 'object' ? String(item.subdivision?.id || '') : ''),
-            subinventory: item.subinventory_name || item.subinventory || item.business_unit || "-",
-            subinventory_id: item.subinventory_id !== undefined ? String(item.subinventory_id) : (typeof item.subinventory === 'object' ? String(item.subinventory?.id || '') : ''),
-            item_code: item.item_code || "-",
-            item_description: item.item_description || "-",
-            quantity: item.quantity !== undefined && item.quantity !== null ? Number(item.quantity) : 0,
-            total_stock_value: item.total_stock_value !== undefined && item.total_stock_value !== null ? Number(item.total_stock_value) : (item.inventory_value || 0),
-            aging_0_30: item.aging_0_30 !== undefined && item.aging_0_30 !== null ? Number(item.aging_0_30) : 0,
-            aging_31_60: item.aging_31_60 !== undefined && item.aging_31_60 !== null ? Number(item.aging_31_60) : 0,
-            aging_61_90: item.aging_61_90 !== undefined && item.aging_61_90 !== null ? Number(item.aging_61_90) : 0,
-            aging_91_120: item.aging_91_120 !== undefined && item.aging_91_120 !== null ? Number(item.aging_91_120) : 0,
-            aging_121_180: item.aging_121_180 !== undefined && item.aging_121_180 !== null ? Number(item.aging_121_180) : 0,
-            aging_181_365: item.aging_181_365 !== undefined && item.aging_181_365 !== null ? Number(item.aging_181_365) : 0,
-            aging_366_730: item.aging_366_730 !== undefined && item.aging_366_730 !== null ? Number(item.aging_366_730) : 0,
-            aging_above_730: item.aging_above_730 !== undefined && item.aging_above_730 !== null ? Number(item.aging_above_730) : 0,
-            days: item.dio || item.days || "-",
-            avg_inv_value: item.avg_inv_value || item.average_inventory_value || "-",
-          }));
+        const [res, dashRes] = await Promise.all([
+          getInventoryDetails(apiFilters),
+          canReuseDashCache
+            ? Promise.resolve(null)
+            : getInventoryDashboard(dashApiFilters).catch(() => ({ data: {} }))
+        ]);
+
+        if (!isMounted || reqSeq !== modalDetailsSeqRef.current) return;
+
+        let resolvedDash = modalDashCacheRef.current.data;
+        if (!canReuseDashCache && dashRes) {
+          resolvedDash = {
+            dashKpis: dashRes.data?.kpis || null,
+            dashAging: dashRes.data?.aging_summary || null,
+          };
+          modalDashCacheRef.current = { key: dashFilterKey, data: resolvedDash };
+        }
+
+        if (res.data?.items) {
+          const mapped = res.data.items.map(mapInventoryDetailItem);
+          setModalApiData({
+            ...res.data,
+            total: Number(res.data.total ?? mapped.length),
+            dashKpis: resolvedDash.dashKpis,
+            dashAging: resolvedDash.dashAging,
+          });
           setModalApiItems(mapped);
         }
       } catch (err) {
-        console.error("Failed to fetch modal details", err);
+        if (isMounted && reqSeq === modalDetailsSeqRef.current) {
+          console.error("Failed to fetch modal details", err);
+        }
       } finally {
-        if (isMounted) setModalDetailsLoading(false);
+        if (isMounted && reqSeq === modalDetailsSeqRef.current) {
+          setModalDetailsLoading(false);
+        }
       }
     };
     fetchDetailsForModal();
     return () => { isMounted = false; };
-  }, [viewAllModal, showViewAll, modalDetailsFilters, viewAllDetailFilters, filters]);
+  }, [viewAllModal, showViewAll, modalDetailsFilters, viewAllDetailFilters, filters, appliedFilters, modalDetailPage, modalDetailPageSize, effectiveModalDetailsSearch]);
 
 
   // Modal data synchronization respecting dashboard filters
@@ -4800,165 +4885,51 @@ const [loading, setLoading] = useState(true);
     return list;
   }, [mockData.details, filters.subinventory, filters.parentDivision, filters.legalEntity, filters.subdivision]);
 
-  const detailTotalRows = filteredDetails.length;
-  const detailTotalPages = Math.max(1, Math.ceil(detailTotalRows / detailPageSize));
-  const paginatedDetails = useMemo(() => {
-    return filteredDetails.slice(detailPage * detailPageSize, (detailPage + 1) * detailPageSize);
-  }, [filteredDetails, detailPage, detailPageSize]);
+  const normInlineFilterVal = (v) => (!v || v === "All" || (Array.isArray(v) && (v.length === 0 || v.includes("All")))) ? "All" : (Array.isArray(v) ? v.slice().sort().join(",") : String(v));
+  const isInlineDraftModified =
+    normInlineFilterVal(filters.legalGroup) !== normInlineFilterVal(appliedFilters.legalGroup) ||
+    normInlineFilterVal(filters.legalEntity) !== normInlineFilterVal(appliedFilters.legalEntity) ||
+    normInlineFilterVal(filters.parentDivision) !== normInlineFilterVal(appliedFilters.parentDivision) ||
+    normInlineFilterVal(filters.subdivision) !== normInlineFilterVal(appliedFilters.subdivision) ||
+    normInlineFilterVal(filters.subinventory) !== normInlineFilterVal(appliedFilters.subinventory);
 
-  // Memoized filtered details specifically for the Inventory Detailed View modal
+  const useServerInlinePagination = !isInlineDraftModified && detailPage > 0 && inlinePageItems !== null;
+  const detailTotalRows = isInlineDraftModified
+    ? filteredDetails.length
+    : (inlinePageTotal ?? mockData.detailsTotal ?? filteredDetails.length);
+  const detailTotalPages = Math.max(1, Math.ceil(detailTotalRows / detailPageSize));
+  const safeDetailPage = Math.min(detailPage, Math.max(0, detailTotalPages - 1));
+  const paginatedDetails = useMemo(() => {
+    if (useServerInlinePagination) return inlinePageItems || [];
+    if (isInlineDraftModified) {
+      return filteredDetails.slice(safeDetailPage * detailPageSize, (safeDetailPage + 1) * detailPageSize);
+    }
+    return filteredDetails.slice(0, detailPageSize);
+  }, [useServerInlinePagination, inlinePageItems, isInlineDraftModified, filteredDetails, safeDetailPage, detailPageSize]);
+
+  // Server-paginated line-item details for the Inventory Detailed View modal
+  const isModalFilterDifferentForData = Object.keys(modalDetailsFilters || {}).some(k => {
+    const mVal = modalDetailsFilters[k];
+    const fVal = filters[k];
+    const getVal = (v) => (!v || v === "All" || (Array.isArray(v) && v.includes("All")) || (Array.isArray(v) && v.length === 0)) ? "All" : (Array.isArray(v) ? v.slice().sort().join(",") : String(v));
+    return getVal(mVal) !== getVal(fVal);
+  });
+  const hasModalServerQueryContext = Object.keys(viewAllDetailFilters || {}).length > 0 || isModalFilterDifferentForData || modalDetailPage > 0 || Boolean(effectiveModalDetailsSearch);
+
   const modalFilteredDetails = useMemo(() => {
     if (!viewAllModal && !showViewAll) return [];
-    const isModalFilterDifferent = Object.keys(modalDetailsFilters || {}).some(k => {
-        const mVal = modalDetailsFilters[k];
-        const fVal = filters[k];
-        const getVal = (v) => (!v || v === "All" || (Array.isArray(v) && v.includes("All")) || (Array.isArray(v) && v.length === 0)) ? "All" : (Array.isArray(v) ? v.slice().sort().join(",") : String(v));
-        return getVal(mVal) !== getVal(fVal);
-      });
-      const hasDrilldownContext = Object.keys(viewAllDetailFilters || {}).length > 0 || isModalFilterDifferent;
-      
-      // If drilling down, do not flash the global data (which would incorrectly show partial records like 28 before the API finishes).
-      // Wait for modalApiItems. If not drilling down, it's safe to use the global filteredDetails instantly.
-      const sourceItems = modalApiItems || (hasDrilldownContext ? [] : (filteredDetails || mockData.details || []));
+    if (modalApiItems !== null) return modalApiItems;
+    if (hasModalServerQueryContext) return [];
+    return (filteredDetails || mockData.details || []).slice(0, modalDetailPageSize);
+  }, [viewAllModal, showViewAll, modalApiItems, hasModalServerQueryContext, filteredDetails, mockData.details, modalDetailPageSize]);
 
-    const buildOptMap = (opts) => {
-      const m = new Map();
-      (opts || []).forEach(o => {
-        const v = String(o.value ?? o.id ?? '').toLowerCase().trim();
-        const l = String(o.label ?? o.name ?? '').toLowerCase().trim();
-        if (v && l) {
-          m.set(v, l);
-          m.set(l, v);
-        }
-      });
-      return m;
-    };
-
-    const leMap = buildOptMap(mockData.filters.legalEntities);
-    const pdMap = buildOptMap(mockData.filters.parentDivisions);
-    const sdMap = buildOptMap(mockData.filters.subdivisions);
-    const siMap = buildOptMap(mockData.filters.subinventories);
-
-    const matchesFilter = (rowVal, rowId, selectedVals, optMap) => {
-      if (!selectedVals || selectedVals.length === 0 || selectedVals.includes("All")) return true;
-      const rVal = String(rowVal || '').toLowerCase().trim();
-      const rId = rowId != null ? String(rowId).toLowerCase().trim() : '';
-
-      return selectedVals.some(v => {
-        if (v === 'All') return true;
-        const target = String(v).toLowerCase().trim();
-        if (!target) return true;
-
-        // 1. Direct name match
-        if (rVal && (rVal === target || rVal.includes(target) || target.includes(rVal))) return true;
-        // 2. Direct ID match
-        if (rId && rId === target) return true;
-
-        // 3. Option mapping match (target ID -> label, or target label -> ID)
-        const mapped = optMap.get(target);
-        if (mapped) {
-          if (rVal && (rVal === mapped || rVal.includes(mapped) || mapped.includes(rVal))) return true;
-          if (rId && rId === mapped) return true;
-        }
-        return false;
-      });
-    };
-
-    return sourceItems.filter(row => {
-      // 1. Text search
-      if (viewAllSearch) {
-        const q = viewAllSearch.toLowerCase();
-        const matches = (
-          (row.legal_entity || "").toLowerCase().includes(q) ||
-          (row.parent_division || "").toLowerCase().includes(q) ||
-          (row.subdivision || "").toLowerCase().includes(q) ||
-          (row.subinventory || "").toLowerCase().includes(q) ||
-          (row.item_code || "").toLowerCase().includes(q) ||
-          (row.item_description || "").toLowerCase().includes(q)
-        );
-        if (!matches) return false;
-      }
-
-      // 2. Legal Entity
-      const effectiveLE = (!modalDetailsFilters.legalEntity || modalDetailsFilters.legalEntity.includes("All")) ? filters.legalEntity : modalDetailsFilters.legalEntity;
-      if (!matchesFilter(row.legal_entity, row.legal_entity_id, effectiveLE, leMap)) {
-        return false;
-      }
-
-      // 3. Parent Division
-      const effectivePD = (!modalDetailsFilters.parentDivision || modalDetailsFilters.parentDivision.includes("All")) ? filters.parentDivision : modalDetailsFilters.parentDivision;
-      if (!matchesFilter(row.parent_division, row.parent_division_id, effectivePD, pdMap)) {
-        return false;
-      }
-
-      // 4. Sub-Division
-      const effectiveSD = (!modalDetailsFilters.subdivision || modalDetailsFilters.subdivision.includes("All")) ? filters.subdivision : modalDetailsFilters.subdivision;
-      if (!matchesFilter(row.subdivision, row.subdivision_id, effectiveSD, sdMap)) {
-        return false;
-      }
-
-      // 5. Subinventory
-      const effectiveSI = (!modalDetailsFilters.subinventory || modalDetailsFilters.subinventory.includes("All")) ? filters.subinventory : modalDetailsFilters.subinventory;
-      if (!matchesFilter(row.subinventory, row.subinventory_id, effectiveSI, siMap)) {
-        return false;
-      }
-
-      // 6. Drilldown: aging_bucket
-      if (viewAllDetailFilters?.aging_bucket) {
-        const bucket = toAgingBucketCode(viewAllDetailFilters.aging_bucket);
-        if (bucket === "0_30" && !(Number(row.aging_0_30 || 0) > 0)) return false;
-        if (bucket === "31_60" && !(Number(row.aging_31_60 || 0) > 0)) return false;
-        if (bucket === "61_90" && !(Number(row.aging_61_90 || 0) > 0)) return false;
-        if (bucket === "91_120" && !(Number(row.aging_91_120 || 0) > 0)) return false;
-        if (bucket === "121_180" && !(Number(row.aging_121_180 || 0) > 0)) return false;
-        if (bucket === "181_365" && !(Number(row.aging_181_365 || 0) > 0)) return false;
-        if (bucket === "366_730" && !(Number(row.aging_366_730 || 0) > 0)) return false;
-        if (bucket === "above_730" && !(Number(row.aging_above_730 || 0) > 0)) return false;
-        if ((bucket === "obsolete" || bucket === "above_365") && !((Number(row.aging_366_730 || 0) + Number(row.aging_above_730 || 0)) > 0)) return false;
-      }
-
-      // 7. Drilldown: parent_division_id
-      if (viewAllDetailFilters?.drilldown_parent_division_id != null) {
-        if (!matchesFilter(row.parent_division, row.parent_division_id, [viewAllDetailFilters.drilldown_parent_division_id], pdMap)) {
-          return false;
-        }
-      }
-
-      // 8. Drilldown: subdivision_id
-      if (viewAllDetailFilters?.drilldown_subdivision_id != null) {
-        if (!matchesFilter(row.subdivision, row.subdivision_id, [viewAllDetailFilters.drilldown_subdivision_id], sdMap)) {
-          return false;
-        }
-      }
-
-      // 9. Drilldown: subinventory_id
-      const siFilter = viewAllDetailFilters?.subinventory_id || viewAllDetailFilters?.subinventory;
-      if (siFilter != null) {
-        if (!matchesFilter(row.subinventory, row.subinventory_id, [siFilter], siMap)) {
-          return false;
-        }
-      }
-
-      // 10. Drilldown: legal_entity_id
-      if (viewAllDetailFilters?.legal_entity_id != null) {
-        if (!matchesFilter(row.legal_entity, row.legal_entity_id, [viewAllDetailFilters.legal_entity_id], leMap)) {
-          return false;
-        }
-      }
-
-      return true;
-    });
-  }, [viewAllModal, showViewAll, modalApiItems, filteredDetails, mockData.details, viewAllSearch, modalDetailsFilters, viewAllDetailFilters, mockData.filters, filters]);
-
-  const modalTotalItems = modalFilteredDetails.length;
+  const modalTotalItems = modalApiItems !== null
+    ? Number(modalApiData?.total ?? modalApiItems.length)
+    : (hasModalServerQueryContext ? 0 : Number(mockData.detailsTotal ?? (filteredDetails || mockData.details || []).length));
   const modalTotalPages = Math.max(1, Math.ceil(modalTotalItems / modalDetailPageSize));
   const safeModalPage = Math.min(modalDetailPage, Math.max(0, modalTotalPages - 1));
 
-  const modalPaginatedDetails = useMemo(() => {
-    if (!viewAllModal && !showViewAll) return [];
-    const start = safeModalPage * modalDetailPageSize;
-    return modalFilteredDetails.slice(start, start + modalDetailPageSize);
-  }, [viewAllModal, showViewAll, modalFilteredDetails, safeModalPage, modalDetailPageSize]);
+  const modalPaginatedDetails = modalFilteredDetails;
 
   const divStats = useMemo(() => {
     const map = {};
@@ -5211,7 +5182,7 @@ const [loading, setLoading] = useState(true);
         />
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, alignSelf: 'flex-end', flexShrink: 0, paddingBottom: 1 }}>
-          <button type="button" style={styles.applyButton} onClick={() => setAppliedFilters(filters)}>
+          <button type="button" style={styles.applyButton} onClick={() => { setDetailPage(0); setInlinePageItems(null); setInlinePageTotal(null); setAppliedFilters(filters); }}>
             Apply
           </button>
 
@@ -5711,7 +5682,9 @@ const [loading, setLoading] = useState(true);
               </tr>
             </thead>
             <tbody>
-              {paginatedDetails.length === 0 ? (
+              {inlinePageLoading ? (
+                <tr><td colSpan={12} style={{ padding: 32, textAlign: "center", color: "#64748b", fontWeight: 600 }}>Loading inventory records...</td></tr>
+              ) : paginatedDetails.length === 0 ? (
                 <tr><td colSpan={12} style={{ padding: 32, textAlign: "center", color: "#94a3b8" }}>No inventory records found</td></tr>
               ) : (
                 paginatedDetails.map((row, idx) => (
@@ -5732,7 +5705,7 @@ const [loading, setLoading] = useState(true);
                 ))
               )}
             </tbody>
-            {filteredDetails.length > 0 && (() => {
+            {paginatedDetails.length > 0 && (() => {
               // Issue 19: Use server total for the total row, not client-side sum of the current page.
               const totalVal = mockData.totalInventory || 0;
               let d30 = 0, d60 = 0, d90 = 0, d120 = 0, d180 = 0, d365 = 0, obs = 0;
@@ -5781,11 +5754,11 @@ const [loading, setLoading] = useState(true);
         }}>
           <div style={{ fontSize: "0.76rem", color: "#64748b", fontWeight: 500 }}>
             {detailTotalRows > 0
-              ? `Showing ${detailPage * detailPageSize + 1} - ${Math.min((detailPage + 1) * detailPageSize, detailTotalRows)} of ${detailTotalRows} records`
+              ? `Showing ${(safeDetailPage * detailPageSize + 1).toLocaleString("en-US")} - ${Math.min((safeDetailPage + 1) * detailPageSize, detailTotalRows).toLocaleString("en-US")} of ${detailTotalRows.toLocaleString("en-US")} records`
               : "No records"}
           </div>
 
-          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 5, marginRight: 6 }}>
               <span style={{ fontSize: "0.74rem", color: "#64748b" }}>Rows per page:</span>
               <select
@@ -5809,45 +5782,81 @@ const [loading, setLoading] = useState(true);
                 <option value={15}>15</option>
                 <option value={25}>25</option>
                 <option value={50}>50</option>
+                <option value={100}>100</option>
+                <option value={500}>500</option>
               </select>
             </div>
 
             <button type="button"
+              onClick={() => setDetailPage(0)}
+              disabled={safeDetailPage === 0 || inlinePageLoading}
+              style={{
+                padding: "5px 10px",
+                borderRadius: 7,
+                border: "1px solid #cbd5e1",
+                background: safeDetailPage === 0 || inlinePageLoading ? "#f1f5f9" : "#fff",
+                color: safeDetailPage === 0 || inlinePageLoading ? "#94a3b8" : "#1e293b",
+                fontSize: "0.74rem",
+                fontWeight: 600,
+                cursor: safeDetailPage === 0 || inlinePageLoading ? "not-allowed" : "pointer",
+                transition: "all 0.15s",
+              }}
+            >
+              « First
+            </button>
+            <button type="button"
               onClick={() => setDetailPage(p => Math.max(0, p - 1))}
-              disabled={detailPage === 0}
+              disabled={safeDetailPage === 0 || inlinePageLoading}
               style={{
                 padding: "5px 12px",
                 borderRadius: 7,
                 border: "1px solid #cbd5e1",
-                background: detailPage === 0 ? "#f1f5f9" : "#fff",
-                color: detailPage === 0 ? "#94a3b8" : "#1e293b",
+                background: safeDetailPage === 0 || inlinePageLoading ? "#f1f5f9" : "#fff",
+                color: safeDetailPage === 0 || inlinePageLoading ? "#94a3b8" : "#1e293b",
                 fontSize: "0.74rem",
                 fontWeight: 600,
-                cursor: detailPage === 0 ? "not-allowed" : "pointer",
+                cursor: safeDetailPage === 0 || inlinePageLoading ? "not-allowed" : "pointer",
                 transition: "all 0.15s",
               }}
             >
               Prev
             </button>
-            <span style={{ fontSize: "0.74rem", fontWeight: 600, color: "#1e293b", minWidth: 40, textAlign: "center" }}>
-              {detailTotalRows > 0 ? detailPage + 1 : 0} / {detailTotalPages}
+            <span style={{ fontSize: "0.74rem", fontWeight: 600, color: "#1e293b", minWidth: 54, textAlign: "center" }}>
+              {detailTotalRows > 0 ? (safeDetailPage + 1).toLocaleString("en-US") : 0} / {detailTotalPages.toLocaleString("en-US")}
             </span>
             <button type="button"
               onClick={() => setDetailPage(p => Math.min(detailTotalPages - 1, p + 1))}
-              disabled={detailPage >= detailTotalPages - 1}
+              disabled={safeDetailPage >= detailTotalPages - 1 || inlinePageLoading}
               style={{
                 padding: "5px 12px",
                 borderRadius: 7,
                 border: "1px solid #cbd5e1",
-                background: detailPage >= detailTotalPages - 1 ? "#f1f5f9" : "#fff",
-                color: detailPage >= detailTotalPages - 1 ? "#94a3b8" : "#1e293b",
+                background: safeDetailPage >= detailTotalPages - 1 || inlinePageLoading ? "#f1f5f9" : "#fff",
+                color: safeDetailPage >= detailTotalPages - 1 || inlinePageLoading ? "#94a3b8" : "#1e293b",
                 fontSize: "0.74rem",
                 fontWeight: 600,
-                cursor: detailPage >= detailTotalPages - 1 ? "not-allowed" : "pointer",
+                cursor: safeDetailPage >= detailTotalPages - 1 || inlinePageLoading ? "not-allowed" : "pointer",
                 transition: "all 0.15s",
               }}
             >
               Next
+            </button>
+            <button type="button"
+              onClick={() => setDetailPage(detailTotalPages - 1)}
+              disabled={safeDetailPage >= detailTotalPages - 1 || inlinePageLoading}
+              style={{
+                padding: "5px 10px",
+                borderRadius: 7,
+                border: "1px solid #cbd5e1",
+                background: safeDetailPage >= detailTotalPages - 1 || inlinePageLoading ? "#f1f5f9" : "#fff",
+                color: safeDetailPage >= detailTotalPages - 1 || inlinePageLoading ? "#94a3b8" : "#1e293b",
+                fontSize: "0.74rem",
+                fontWeight: 600,
+                cursor: safeDetailPage >= detailTotalPages - 1 || inlinePageLoading ? "not-allowed" : "pointer",
+                transition: "all 0.15s",
+              }}
+            >
+              Last »
             </button>
           </div>
         </div>
@@ -6125,48 +6134,48 @@ const detailsSource = modalFilteredDetails || [];
                           {viewAllDetailFilters.aging_bucket && (
                             <span style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#e0f2fe", color: "#0369a1", fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 12, border: "1px solid #bae6fd" }}>
                               Aging: {toAgingBucketCode(viewAllDetailFilters.aging_bucket)}
-                              <button type="button" onClick={() => setViewAllDetailFilters(prev => { const n = {...prev}; delete n.aging_bucket; return n; })} style={{ border: "none", background: "transparent", color: "#0369a1", cursor: "pointer", padding: "0 2px", fontWeight: 800, fontSize: 11 }} title="Remove aging filter">✕</button>
+                              <button type="button" onClick={() => { setModalDetailPage(0); setViewAllDetailFilters(prev => { const n = {...prev}; delete n.aging_bucket; return n; }); }} style={{ border: "none", background: "transparent", color: "#0369a1", cursor: "pointer", padding: "0 2px", fontWeight: 800, fontSize: 11 }} title="Remove aging filter">✕</button>
                             </span>
                           )}
-                          {viewAllDetailFilters.drilldown_parent_division_id && (
+                          {(viewAllDetailFilters.drilldown_parent_division_id || viewAllDetailFilters.parent_division_id) && (
                             <span style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#fef3c7", color: "#b45309", fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 12, border: "1px solid #fde68a" }}>
-                              Parent Division: {viewAllDetailFilters.drilldown_parent_division_id}
-                              <button type="button" onClick={() => setViewAllDetailFilters(prev => { const n = {...prev}; delete n.drilldown_parent_division_id; return n; })} style={{ border: "none", background: "transparent", color: "#b45309", cursor: "pointer", padding: "0 2px", fontWeight: 800, fontSize: 11 }} title="Remove parent division filter">✕</button>
+                              Parent Division: {viewAllDetailFilters.drilldown_parent_division_id || viewAllDetailFilters.parent_division_id}
+                              <button type="button" onClick={() => { setModalDetailPage(0); setViewAllDetailFilters(prev => { const n = {...prev}; delete n.drilldown_parent_division_id; delete n.parent_division_id; return n; }); }} style={{ border: "none", background: "transparent", color: "#b45309", cursor: "pointer", padding: "0 2px", fontWeight: 800, fontSize: 11 }} title="Remove parent division filter">✕</button>
                             </span>
                           )}
-                          {viewAllDetailFilters.drilldown_subdivision_id && (
+                          {(viewAllDetailFilters.drilldown_subdivision_id || viewAllDetailFilters.subdivision_id) && (
                             <span style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#ede9fe", color: "#6d28d9", fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 12, border: "1px solid #ddd6fe" }}>
-                              Subdivision: {viewAllDetailFilters.drilldown_subdivision_id}
-                              <button type="button" onClick={() => setViewAllDetailFilters(prev => { const n = {...prev}; delete n.drilldown_subdivision_id; return n; })} style={{ border: "none", background: "transparent", color: "#6d28d9", cursor: "pointer", padding: "0 2px", fontWeight: 800, fontSize: 11 }} title="Remove subdivision filter">✕</button>
+                              Subdivision: {viewAllDetailFilters.drilldown_subdivision_id || viewAllDetailFilters.subdivision_id}
+                              <button type="button" onClick={() => { setModalDetailPage(0); setViewAllDetailFilters(prev => { const n = {...prev}; delete n.drilldown_subdivision_id; delete n.subdivision_id; return n; }); }} style={{ border: "none", background: "transparent", color: "#6d28d9", cursor: "pointer", padding: "0 2px", fontWeight: 800, fontSize: 11 }} title="Remove subdivision filter">✕</button>
                             </span>
                           )}
                           {viewAllDetailFilters.subinventory_id && (
                             <span style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#fce7f3", color: "#be185d", fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 12, border: "1px solid #fbcfe8" }}>
                               SUB-INV: {viewAllDetailFilters.subinventory_id}
-                              <button type="button" onClick={() => setViewAllDetailFilters(prev => { const n = {...prev}; delete n.subinventory_id; return n; })} style={{ border: "none", background: "transparent", color: "#be185d", cursor: "pointer", padding: "0 2px", fontWeight: 800, fontSize: 11 }} title="Remove SUB-INV filter">✕</button>
+                              <button type="button" onClick={() => { setModalDetailPage(0); setViewAllDetailFilters(prev => { const n = {...prev}; delete n.subinventory_id; return n; }); }} style={{ border: "none", background: "transparent", color: "#be185d", cursor: "pointer", padding: "0 2px", fontWeight: 800, fontSize: 11 }} title="Remove SUB-INV filter">✕</button>
                             </span>
                           )}
                           {viewAllDetailFilters.slow_moving && (
                             <span style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#fef9c3", color: "#854d0e", fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 12, border: "1px solid #fde047" }}>
                               Slow Moving (&gt;365 days)
-                              <button type="button" onClick={() => setViewAllDetailFilters(prev => { const n = {...prev}; delete n.slow_moving; return n; })} style={{ border: "none", background: "transparent", color: "#854d0e", cursor: "pointer", padding: "0 2px", fontWeight: 800, fontSize: 11 }} title="Remove slow moving filter">✕</button>
+                              <button type="button" onClick={() => { setModalDetailPage(0); setViewAllDetailFilters(prev => { const n = {...prev}; delete n.slow_moving; return n; }); }} style={{ border: "none", background: "transparent", color: "#854d0e", cursor: "pointer", padding: "0 2px", fontWeight: 800, fontSize: 11 }} title="Remove slow moving filter">✕</button>
                             </span>
                           )}
                           {viewAllDetailFilters.legal_entity_id && (
                             <span style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#f1f5f9", color: "#334155", fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 12, border: "1px solid #cbd5e1" }}>
                               Legal Entity: {viewAllDetailFilters.legal_entity_id}
-                              <button type="button" onClick={() => setViewAllDetailFilters(prev => { const n = {...prev}; delete n.legal_entity_id; return n; })} style={{ border: "none", background: "transparent", color: "#334155", cursor: "pointer", padding: "0 2px", fontWeight: 800, fontSize: 11 }} title="Remove legal entity filter">✕</button>
+                              <button type="button" onClick={() => { setModalDetailPage(0); setViewAllDetailFilters(prev => { const n = {...prev}; delete n.legal_entity_id; return n; }); }} style={{ border: "none", background: "transparent", color: "#334155", cursor: "pointer", padding: "0 2px", fontWeight: 800, fontSize: 11 }} title="Remove legal entity filter">✕</button>
                             </span>
                           )}
                           {viewAllDetailFilters.as_on_date && (
                             <span style={{ display: "inline-flex", alignItems: "center", gap: 4, background: "#dcfce7", color: "#15803d", fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 12, border: "1px solid #bbf7d0" }}>
                               Snapshot: {viewAllDetailFilters.as_on_date}
-                              <button type="button" onClick={() => setViewAllDetailFilters(prev => { const n = {...prev}; delete n.as_on_date; return n; })} style={{ border: "none", background: "transparent", color: "#15803d", cursor: "pointer", padding: "0 2px", fontWeight: 800, fontSize: 11 }} title="Remove date filter">✕</button>
+                              <button type="button" onClick={() => { setModalDetailPage(0); setViewAllDetailFilters(prev => { const n = {...prev}; delete n.as_on_date; return n; }); }} style={{ border: "none", background: "transparent", color: "#15803d", cursor: "pointer", padding: "0 2px", fontWeight: 800, fontSize: 11 }} title="Remove date filter">✕</button>
                             </span>
                           )}
                           <button
                             type="button"
-                            onClick={() => setViewAllDetailFilters({})}
+                            onClick={() => { setModalDetailPage(0); setViewAllDetailFilters({}); }}
                             style={{
                               border: "none",
                               background: "transparent",
@@ -6196,7 +6205,10 @@ const detailsSource = modalFilteredDetails || [];
                           } else if (modalActiveTab === "slowMoving" || slowMovingViewMode === "stock") {
                             handleExport("excel", "slow-moving", slowMovingFilters);
                           } else {
-                            handleExport("excel", "inventory-details", modalDetailsFilters, viewAllDetailFilters);
+                            handleExport("excel", "inventory-details", modalDetailsFilters, {
+                              ...viewAllDetailFilters,
+                              ...(modalActiveTab === "details" && String(viewAllSearch || "").trim() ? { search: String(viewAllSearch).trim() } : {})
+                            });
                           }
                         }}
                         style={{
@@ -6231,7 +6243,10 @@ const detailsSource = modalFilteredDetails || [];
                             handleExport("pdf", "slow-moving", slowMovingFilters);
                           } else {
                             // For all drilldown-based tabs always export from /inventory/view-all with drilldown filters
-                            handleExport("pdf", "inventory-details", modalDetailsFilters, viewAllDetailFilters);
+                            handleExport("pdf", "inventory-details", modalDetailsFilters, {
+                              ...viewAllDetailFilters,
+                              ...(modalActiveTab === "details" && String(viewAllSearch || "").trim() ? { search: String(viewAllSearch).trim() } : {})
+                            });
                           }
                         }}
                         style={{
@@ -6339,6 +6354,7 @@ const detailsSource = modalFilteredDetails || [];
                               next.subinventory = ["All"];
                               return next;
                             };
+                            setModalDetailPage(0);
                             setSlowMovingDraftFilters(updateState);
                             setModalDetailsFilters(updateState);
                           }}
@@ -6360,6 +6376,7 @@ const detailsSource = modalFilteredDetails || [];
                                 next.subinventory = ["All"];
                                 return next;
                               };
+                              setModalDetailPage(0);
                               setSlowMovingDraftFilters(updateState);
                               setModalDetailsFilters(updateState);
                             }}
@@ -6380,6 +6397,7 @@ const detailsSource = modalFilteredDetails || [];
                                 next.subinventory = ["All"];
                                 return next;
                               };
+                              setModalDetailPage(0);
                               setSlowMovingDraftFilters(updateState);
                               setModalDetailsFilters(updateState);
                             }}
@@ -6399,6 +6417,7 @@ const detailsSource = modalFilteredDetails || [];
                                 next.subinventory = ["All"];
                                 return next;
                               };
+                              setModalDetailPage(0);
                               setSlowMovingDraftFilters(updateState);
                               setModalDetailsFilters(updateState);
                             }}
@@ -6417,6 +6436,7 @@ const detailsSource = modalFilteredDetails || [];
                                 const next = { ...prev, subinventory: vals };
                                 return next;
                               };
+                              setModalDetailPage(0);
                               setSlowMovingDraftFilters(updateState);
                               setModalDetailsFilters(updateState);
                             }}
@@ -6458,6 +6478,7 @@ const detailsSource = modalFilteredDetails || [];
                             type="date"
                             value={getRawDateForInputGlobal(slowMovingDraftFilters.asOnDate && slowMovingDraftFilters.asOnDate !== "All" ? slowMovingDraftFilters.asOnDate : (mockData.dataAsOf || appliedFilters.asOnDate))}
                             onChange={(e) => {
+                              setModalDetailPage(0);
                               setSlowMovingDraftFilters(prev => ({ ...prev, asOnDate: e.target.value }));
                               setModalDetailsFilters(prev => ({ ...prev, asOnDate: e.target.value }));
                             }}
@@ -6504,6 +6525,7 @@ const detailsSource = modalFilteredDetails || [];
                       <button
                         type="button"
                         onClick={() => {
+                          setModalDetailPage(0);
                           setSlowMovingFilters({ ...slowMovingDraftFilters });
                           setModalDetailsFilters({ ...slowMovingDraftFilters });
                           toast.success("Filters applied");
@@ -6536,6 +6558,9 @@ const detailsSource = modalFilteredDetails || [];
                             subinventory: ['All'],
                             asOnDate: 'All',
                           };
+                          setModalDetailPage(0);
+                          setViewAllSearch("");
+                          setDebouncedModalSearch("");
                           setSlowMovingDraftFilters(resetObj);
                           setSlowMovingFilters(resetObj);
                           setModalDetailsFilters(resetObj);
@@ -6798,7 +6823,10 @@ const detailsSource = modalFilteredDetails || [];
                             type="text"
                             placeholder="Search..."
                             value={viewAllSearch}
-                            onChange={(e) => setViewAllSearch(e.target.value)}
+                            onChange={(e) => {
+                              setViewAllSearch(e.target.value);
+                              if (modalActiveTab === "details") setModalDetailPage(0);
+                            }}
                             style={{
                               padding: "5px 10px 5px 28px",
                               borderRadius: 6,
@@ -6870,6 +6898,7 @@ const detailsSource = modalFilteredDetails || [];
                                   <tr
                                     key={row.code}
                                     onClick={() => {
+                                      setModalDetailPage(0);
                                       setViewAllDetailFilters(prev => ({ ...prev, aging_bucket: row.code }));
                                       setModalActiveTab("details");
                                       setSlowMovingViewMode("details");
@@ -7180,7 +7209,8 @@ const detailsSource = modalFilteredDetails || [];
                                   <tr
                                     key={idx}
                                     onClick={() => {
-                                      setViewAllDetailFilters(prev => ({ ...prev, parent_division_id: row.divId || row.name }));
+                                      setModalDetailPage(0);
+                                      setViewAllDetailFilters(prev => ({ ...prev, drilldown_parent_division_id: row.divId || row.name }));
                                       setModalActiveTab("details");
                                       setSlowMovingViewMode("details");
                                     }}
@@ -7337,7 +7367,8 @@ const detailsSource = modalFilteredDetails || [];
                                   <tr
                                     key={idx}
                                     onClick={() => {
-                                      setViewAllDetailFilters(prev => ({ ...prev, subdivision_id: row.subId || row.name }));
+                                      setModalDetailPage(0);
+                                      setViewAllDetailFilters(prev => ({ ...prev, drilldown_subdivision_id: row.subId || row.name }));
                                       setModalActiveTab("details");
                                       setSlowMovingViewMode("details");
                                     }}
@@ -7526,7 +7557,8 @@ const detailsSource = modalFilteredDetails || [];
                                     <tr
                                       key={idx}
                                       onClick={() => {
-                                        setViewAllDetailFilters(prev => ({ ...prev, parent_division_id: item.parent_division_id || divName }));
+                                        setModalDetailPage(0);
+                                        setViewAllDetailFilters(prev => ({ ...prev, drilldown_parent_division_id: item.parent_division_id || divName }));
                                         setModalActiveTab("details");
                                         setSlowMovingViewMode("details");
                                       }}
@@ -7779,6 +7811,7 @@ const detailsSource = modalFilteredDetails || [];
                                             const monthIdx = allMonths.indexOf(m);
                                             const lastDay = new Date(momYear, monthIdx + 1, 0).getDate();
                                             const targetDate = `${momYear}-${String(monthIdx + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+                                            setModalDetailPage(0);
                                             setViewAllDetailFilters(prev => ({ 
                                               ...prev, 
                                               drilldown_parent_division_id: row.divId || row.name, 
@@ -7897,8 +7930,10 @@ const detailsSource = modalFilteredDetails || [];
                                 </tr>
                               </thead>
                               <tbody>
-                                {modalPaginatedDetails.length === 0 ? (
-                                  <tr><td colSpan={18} style={{ padding: 32, textAlign: "center", color: "#94a3b8" }}>No inventory records found</td></tr>
+                                {modalDetailsLoading ? (
+                                  <tr><td colSpan={19} style={{ padding: 32, textAlign: "center", color: "#64748b", fontWeight: 600 }}>Loading inventory line items...</td></tr>
+                                ) : modalPaginatedDetails.length === 0 ? (
+                                  <tr><td colSpan={19} style={{ padding: 32, textAlign: "center", color: "#94a3b8" }}>No inventory records found</td></tr>
                                 ) : (
                                   modalPaginatedDetails.map((row, idx) => (
                                     <tr key={row.id || idx} style={{ borderBottom: "1px solid #f1f5f9", background: idx % 2 === 0 ? "#fff" : "#fafbfc" }}>
@@ -7925,7 +7960,7 @@ const detailsSource = modalFilteredDetails || [];
                                   ))
                                 )}
                               </tbody>
-                              {modalFilteredDetails.length > 0 && (() => {
+                              {modalPaginatedDetails.length > 0 && (() => {
                                 // Issue 20: View All Details footer should show server totals, not page totals.
                                 const isGlobal = !hasDrilldown;
                                 const totalVal = isGlobal ? mockData.totalInventory : (modalApiData?.dashKpis?.total_inventory || 0);
@@ -7988,8 +8023,8 @@ const detailsSource = modalFilteredDetails || [];
                               gap: 8,
                             }}>
                               <div>
-                                {modalFilteredDetails.length > 0
-                                  ? `Showing ${safeModalPage * modalDetailPageSize + 1} to ${Math.min((safeModalPage + 1) * modalDetailPageSize, modalFilteredDetails.length)} of ${modalFilteredDetails.length} entries`
+                                {modalTotalItems > 0
+                                  ? `Showing ${(safeModalPage * modalDetailPageSize + 1).toLocaleString("en-US")} to ${Math.min((safeModalPage + 1) * modalDetailPageSize, modalTotalItems).toLocaleString("en-US")} of ${modalTotalItems.toLocaleString("en-US")} entries`
                                   : "No records"}
                               </div>
                               <div style={{ fontSize: "0.68rem", color: "#64748b", fontWeight: 500 }}>
@@ -8013,7 +8048,7 @@ const detailsSource = modalFilteredDetails || [];
                                       outline: "none",
                                     }}
                                   >
-                                    {[10, 15, 20, 50, 100].map(sz => (
+                                    {[10, 15, 20, 50, 100, 500].map(sz => (
                                       <option key={sz} value={sz}>{sz}</option>
                                     ))}
                                   </select>
@@ -8021,15 +8056,15 @@ const detailsSource = modalFilteredDetails || [];
                                 <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                                   <button
                                     type="button"
-                                    disabled={safeModalPage === 0}
+                                    disabled={safeModalPage === 0 || modalDetailsLoading}
                                     onClick={() => setModalDetailPage(0)}
                                     style={{
                                       padding: "3px 8px",
                                       borderRadius: 4,
                                       border: "1px solid #cbd5e1",
-                                      background: safeModalPage === 0 ? "#f1f5f9" : "#fff",
-                                      color: safeModalPage === 0 ? "#94a3b8" : "#334155",
-                                      cursor: safeModalPage === 0 ? "not-allowed" : "pointer",
+                                      background: safeModalPage === 0 || modalDetailsLoading ? "#f1f5f9" : "#fff",
+                                      color: safeModalPage === 0 || modalDetailsLoading ? "#94a3b8" : "#334155",
+                                      cursor: safeModalPage === 0 || modalDetailsLoading ? "not-allowed" : "pointer",
                                       fontSize: "0.72rem",
                                       fontWeight: 600,
                                     }}
@@ -8038,15 +8073,15 @@ const detailsSource = modalFilteredDetails || [];
                                   </button>
                                   <button
                                     type="button"
-                                    disabled={safeModalPage === 0}
+                                    disabled={safeModalPage === 0 || modalDetailsLoading}
                                     onClick={() => setModalDetailPage(p => Math.max(0, p - 1))}
                                     style={{
                                       padding: "3px 8px",
                                       borderRadius: 4,
                                       border: "1px solid #cbd5e1",
-                                      background: safeModalPage === 0 ? "#f1f5f9" : "#fff",
-                                      color: safeModalPage === 0 ? "#94a3b8" : "#334155",
-                                      cursor: safeModalPage === 0 ? "not-allowed" : "pointer",
+                                      background: safeModalPage === 0 || modalDetailsLoading ? "#f1f5f9" : "#fff",
+                                      color: safeModalPage === 0 || modalDetailsLoading ? "#94a3b8" : "#334155",
+                                      cursor: safeModalPage === 0 || modalDetailsLoading ? "not-allowed" : "pointer",
                                       fontSize: "0.72rem",
                                       fontWeight: 600,
                                     }}
@@ -8054,19 +8089,19 @@ const detailsSource = modalFilteredDetails || [];
                                     ‹ Prev
                                   </button>
                                   <span style={{ margin: "0 6px", fontWeight: 600, color: "#1e293b" }}>
-                                    Page {modalFilteredDetails.length > 0 ? safeModalPage + 1 : 0} of {modalTotalPages}
+                                    Page {modalTotalItems > 0 ? (safeModalPage + 1).toLocaleString("en-US") : 0} of {modalTotalPages.toLocaleString("en-US")}
                                   </span>
                                   <button
                                     type="button"
-                                    disabled={safeModalPage >= modalTotalPages - 1}
+                                    disabled={safeModalPage >= modalTotalPages - 1 || modalDetailsLoading}
                                     onClick={() => setModalDetailPage(p => Math.min(modalTotalPages - 1, p + 1))}
                                     style={{
                                       padding: "3px 8px",
                                       borderRadius: 4,
                                       border: "1px solid #cbd5e1",
-                                      background: safeModalPage >= modalTotalPages - 1 ? "#f1f5f9" : "#fff",
-                                      color: safeModalPage >= modalTotalPages - 1 ? "#94a3b8" : "#334155",
-                                      cursor: safeModalPage >= modalTotalPages - 1 ? "not-allowed" : "pointer",
+                                      background: safeModalPage >= modalTotalPages - 1 || modalDetailsLoading ? "#f1f5f9" : "#fff",
+                                      color: safeModalPage >= modalTotalPages - 1 || modalDetailsLoading ? "#94a3b8" : "#334155",
+                                      cursor: safeModalPage >= modalTotalPages - 1 || modalDetailsLoading ? "not-allowed" : "pointer",
                                       fontSize: "0.72rem",
                                       fontWeight: 600,
                                     }}
@@ -8075,15 +8110,15 @@ const detailsSource = modalFilteredDetails || [];
                                   </button>
                                   <button
                                     type="button"
-                                    disabled={safeModalPage >= modalTotalPages - 1}
+                                    disabled={safeModalPage >= modalTotalPages - 1 || modalDetailsLoading}
                                     onClick={() => setModalDetailPage(modalTotalPages - 1)}
                                     style={{
                                       padding: "3px 8px",
                                       borderRadius: 4,
                                       border: "1px solid #cbd5e1",
-                                      background: safeModalPage >= modalTotalPages - 1 ? "#f1f5f9" : "#fff",
-                                      color: safeModalPage >= modalTotalPages - 1 ? "#94a3b8" : "#334155",
-                                      cursor: safeModalPage >= modalTotalPages - 1 ? "not-allowed" : "pointer",
+                                      background: safeModalPage >= modalTotalPages - 1 || modalDetailsLoading ? "#f1f5f9" : "#fff",
+                                      color: safeModalPage >= modalTotalPages - 1 || modalDetailsLoading ? "#94a3b8" : "#334155",
+                                      cursor: safeModalPage >= modalTotalPages - 1 || modalDetailsLoading ? "not-allowed" : "pointer",
                                       fontSize: "0.72rem",
                                       fontWeight: 600,
                                     }}

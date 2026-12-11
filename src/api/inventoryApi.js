@@ -90,5 +90,6 @@ export const getInventoryExport = (type, filters) => {
     params: exportFilters,
     paramsSerializer: serializeParams,
     responseType: "blob", // IMPORTANT
+    timeout: 120000,
   });
 };
