@@ -1,5 +1,4 @@
 
-
 // import React, { useEffect, useMemo, useState, useRef } from "react";
 // import { createPortal } from "react-dom";
 // import { Search, Maximize2, Minimize2 } from "lucide-react";
@@ -1620,7 +1619,7 @@
 //                 overflow: "visible",
 //                 position: "relative",
 //                 minHeight: 132,
-//                 alignItems: "flex-start",
+//                 boxSizing: "border-box",
 //             }}
 //             onMouseEnter={(e) => {
 //                 e.currentTarget.style.transform = "translateY(-2px)";
@@ -1693,9 +1692,10 @@
 //             </div>
 //             {(targetVariance !== undefined || lastMonthVariance !== undefined) && (
 //                 <div style={{
-//                     position: "absolute", left: 9, right: 9, bottom: 7,
+//                     marginTop: "auto",
+//                     width: "100%",
 //                     borderRadius: 9, background: "rgba(255,255,255,0.76)",
-//                     padding: "6px 9px", display: "flex", flexDirection: "column", gap: 4,
+//                     padding: "6px 9px", display: "flex", flexDirection: "column", gap: 3,
 //                     fontSize: 10, color: "#526078", boxSizing: "border-box",
 //                     lineHeight: 1.15
 //                 }}>
@@ -1707,7 +1707,7 @@
 //                                 : `${Number(targetVariance) >= 0 ? "▲" : "▼"} ${Math.abs(Number(targetVariance)).toFixed(targetComparisonUnit === "Days" ? 0 : 2)}${targetComparisonUnit === "pp" ? " pp" : targetComparisonUnit === "Days" ? " Days" : "%"}`}
 //                         </strong>
 //                     </div>
-//                     {targetAmount !== null && targetAmount !== undefined && targetAmount !== "" && (
+//                     {!targetUnavailable && targetAmount !== null && targetAmount !== undefined && targetAmount !== "" && (
 //                         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
 //                             <span>Target Amount</span>
 //                             <strong style={{ color: "#526078", whiteSpace: "nowrap", fontWeight: 750 }}>
@@ -6458,7 +6458,9 @@
 //                     legal_entities: normalizeOptions(raw.legal_entities),
 //                     parent_divisions: normalizeOptions(raw.parent_divisions),
 //                     sub_divisions: normalizeOptions(raw.subdivisions || raw.sub_divisions),
-//                     reporting_currencies: normalizeOptions(raw.reporting_currencies),
+//                     reporting_currencies: normalizeOptions(raw.reporting_currencies).filter(
+//                         (item) => String(item?.value || item?.label || "").trim().toUpperCase() !== "EAR"
+//                     ),
 //                     as_on_dates: raw.as_on_dates || [],
 //                     aging_bases: normalizeOptions(raw.aging_bases),
 //                     customer_types: normalizeOptions(
@@ -6923,21 +6925,34 @@
 //         [data.subDivision, subDivisionSearch]
 //     );
 
-//     const filteredSubDivisionTableRows = useMemo(
-//         () => [
+//     const filteredSubDivisionTableRows = useMemo(() => {
+//         // Keep the percentage denominator based on ALL Sub-Divisions returned
+//         // for the currently selected dashboard filters. Search must not turn
+//         // a matching row into 100% of the overall receivables total.
+//         const overallSubDivisionTotal = (data.subDivision || []).reduce(
+//             (sum, item) => sum + Number(item.amount || 0),
+//             0
+//         );
+//         const filteredSubDivisionTotal = filteredSubDivisionRows.reduce(
+//             (sum, item) => sum + Number(item.amount || 0),
+//             0
+//         );
+//         const filteredPercentage = overallSubDivisionTotal > 0
+//             ? (filteredSubDivisionTotal / overallSubDivisionTotal) * 100
+//             : 0;
+
+//         return [
 //             ...filteredSubDivisionRows,
 //             {
 //                 id: "subdivision-total",
 //                 name: "Total",
-//                 amount: data.subDivision.reduce(
-//                     (sum, item) => sum + Number(item.amount || 0),
-//                     0
-//                 ),
-//                 percentage: 100,
+//                 amount: filteredSubDivisionTotal,
+//                 // This is the filtered amount's share of the unfiltered total,
+//                 // not 100% of the search result.
+//                 percentage: filteredPercentage,
 //             },
-//         ],
-//         [filteredSubDivisionRows, data.subDivision]
-//     );
+//         ];
+//     }, [filteredSubDivisionRows, data.subDivision]);
 
 //     const filteredMonthOnMonthRows = useMemo(
 //         () =>
@@ -7219,10 +7234,12 @@
 //            comparison rows so they never overlap the title/value/date. */
 //         .receivables-sales-ui .receivables-main-kpi-grid .sales-style-kpi {
 //           box-sizing: border-box !important;
-//           min-height: 100px !important;
-//           height: 100px !important;
-//           padding: 9px 10px 43px !important;
-//           align-items: flex-start !important;
+//           min-height: 124px !important;
+//           height: auto !important;
+//           padding: 10px 11px !important;
+//           flex-direction: column !important;
+//           align-items: stretch !important;
+//           justify-content: space-between !important;
 //           gap: 8px !important;
 //           overflow: hidden !important;
 //           border: 1px solid rgba(255,255,255,0.9) !important;
@@ -7710,12 +7727,13 @@
 //         .receivables-sales-ui .sales-style-view-all-modal .receivables-view-all-table-scroll,
 //         .receivables-sales-ui .sales-style-view-all-modal .receivables-mom-parent-division-table-wrap {
 //           position: relative !important;
-//           overflow: visible !important;
-//           overflow-x: visible !important;
-//           overflow-y: visible !important;
+//           width: 100% !important;
+//           max-width: 100% !important;
+//           overflow-x: auto !important;
+//           overflow-y: auto !important;
+//           max-height: 58vh !important;
 //           contain: none !important;
 //           transform: none !important;
-//           max-height: none !important;
 //         }
 
 //         /* Detailed View: preserve the existing JS column widths and offsets.
@@ -8247,14 +8265,14 @@
 //                                 marginTop: "18px",
 //                                 display: "grid",
 //                                 gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
-//                                 gridAutoRows: "100px",
+//                                 gridAutoRows: "auto",
 //                                 gap: 10,
 //                                 marginBottom: 16,
 //                                 alignItems: "stretch",
 //                             }}
 //                             className="receivables-main-kpi-grid"
 //                         >
-//                             <KpiCard title="Total Receivables" value={kpis.total_receivables} variance={kpis.total_receivables_variance} previousDate={kpis?.previous_date} currency={currency} icon="▤" iconBg="#dbeafe" iconColor="#2563eb" cardBg="#eef4ff" targetVariance={kpis.total_receivables_target_variance ?? null} targetAmount={kpis.target_receivables_monthly ?? null} targetUnavailable={String(kpis.receivables_monetary_target_status || "").toUpperCase() !== "AVAILABLE"} lastMonthVariance={kpis.total_receivables_variance ?? null} />
+//                             <KpiCard title="Total Receivables" value={kpis.total_receivables} variance={kpis.total_receivables_variance} previousDate={kpis?.previous_date} currency={currency} icon="▤" iconBg="#dbeafe" iconColor="#2563eb" cardBg="#eef4ff" targetVariance={kpis.total_receivables_target_variance ?? null} targetAmount={kpis.target_receivables_ytd ?? kpis.target_receivables_monthly ?? null} targetUnavailable={String(kpis.receivables_monetary_target_status || "").toUpperCase() !== "AVAILABLE"} lastMonthVariance={kpis.total_receivables_variance ?? null} />
 //                             <KpiCard title="Current Receivables" value={kpis.current_receivables} variance={kpis.current_receivables_variance} previousDate={kpis.previous_date} currency={currency} icon="▦" iconBg="#fee2e2" iconColor="#d9465f" titleColor="#be123c" cardBg="#fff0f1" targetVariance={kpis.current_receivables_target_variance ?? null} targetUnavailable={true} lastMonthVariance={kpis.current_receivables_variance ?? null} />
 //                             <KpiCard title="Overdue Receivables" value={kpis.overdue_receivables} variance={kpis.overdue_receivables_variance} previousDate={kpis.previous_date} currency={currency} icon="⌛" iconBg="#dcfce7" iconColor="#16a34a" titleColor="#166534" cardBg="#effcf5" targetVariance={kpis.overdue_receivables_target_variance ?? null} targetUnavailable={true} lastMonthVariance={kpis.overdue_receivables_variance ?? null} />
 //                             <KpiCard title="Overdue > 90 Days" value={kpis.overdue_gt_90} onClick={openOverdueAbove90Drilldown} variance={kpis.overdue_gt_90_variance} previousDate={kpis.previous_date} currency={currency} icon="⚠" iconBg="#ede9fe" iconColor="#7c3aed" titleColor="#6d28d9" cardBg="#f5f1ff" targetVariance={kpis.overdue_gt_90_target_variance ?? null} targetUnavailable={true} lastMonthVariance={kpis.overdue_gt_90_variance ?? null} />
@@ -8265,7 +8283,7 @@
 //                             <KpiCard title="Collections MTD" value={kpis.collections_mtd} variance={kpis.collections_mtd_variance} previousDate={kpis.previous_date} currency={currency} icon="＄" iconBg="#ffedd5" iconColor="#c2410c" titleColor="#b45309" cardBg="#fff4eb" targetVariance={kpis.collections_mtd_target_variance ?? null} targetUnavailable={true} lastMonthVariance={kpis.collections_mtd_variance ?? null} />
 //                             <KpiCard title="Collection Efficiency" value={kpis.collection_efficiency} variance={kpis.collection_efficiency_variance} previousDate={kpis.previous_date} suffix="%" currency={currency} icon="↗" iconBg="#dcfce7" iconColor="#16a34a" titleColor="#166534" cardBg="#effcf5" targetVariance={kpis.collection_efficiency_target_variance ?? null} targetUnavailable={true} lastMonthVariance={kpis.collection_efficiency_variance ?? null} comparisonUnit="%" />
 //                         </div>
-//                         <style>{`@media (max-width: 1250px) { .receivables-main-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; grid-auto-rows: 100px !important; } } @media (max-width: 760px) { .receivables-main-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; grid-auto-rows: 100px !important; } } @media (max-width: 480px) { .receivables-main-kpi-grid { grid-template-columns: minmax(0, 1fr) !important; grid-auto-rows: 100px !important; } }`}</style>
+//                         <style>{`@media (max-width: 1250px) { .receivables-main-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; grid-auto-rows: auto !important; } } @media (max-width: 760px) { .receivables-main-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; grid-auto-rows: auto !important; } } @media (max-width: 480px) { .receivables-main-kpi-grid { grid-template-columns: minmax(0, 1fr) !important; grid-auto-rows: auto !important; } }`}</style>
 
 //                         {/* ==================================================
 //             ROW 1
@@ -8812,7 +8830,7 @@
 //                                                     cursor: "pointer",
 //                                                 }}
 //                                             >
-//                                                 AED
+//                                                 {currency}
 //                                             </button>
 
 //                                             <button
@@ -8836,7 +8854,7 @@
 //                                                     cursor: "pointer",
 //                                                 }}
 //                                             >
-//                                                 AED Millions
+//                                                 {currency} Millions
 //                                             </button>
 //                                         </div>
 
@@ -11064,6 +11082,15 @@
 //             ...baseFilters,
 //             ...drilldownFilters,
 
+//             // View All has its own Apply-able Year filter. Explicitly pass it
+//             // so both the paginated table and the independent full KPI dataset
+//             // request the same selected year instead of inheriting a stale
+//             // dashboard-level year from baseFilters.
+//             year:
+//                 Number(appliedViewFilters?.year) ||
+//                 Number(baseFilters?.year) ||
+//                 new Date().getFullYear(),
+
 //             aging_basis:
 //                 agingBasisOption?.value ??
 //                 apiAgingBasis(
@@ -12524,7 +12551,7 @@
 //                                     display:
 //                                         "grid",
 //                                     gridTemplateColumns:
-//                                         "repeat(12, minmax(0, 1fr))",
+//                                         "repeat(auto-fit, minmax(120px, 1fr))",
 //                                     gap: 8,
 //                                     alignItems:
 //                                         "end",
@@ -12961,7 +12988,7 @@
 //                                                         cursor: "pointer",
 //                                                     }}
 //                                                 >
-//                                                     AED
+//                                                     {viewAllCurrency}
 //                                                 </button>
 //                                                 <button
 //                                                     type="button"
@@ -12984,7 +13011,7 @@
 //                                                         cursor: "pointer",
 //                                                     }}
 //                                                 >
-//                                                     AED Millions
+//                                                     {viewAllCurrency} Millions
 //                                                 </button>
 //                                             </div>
 
@@ -13156,9 +13183,9 @@
 //                                     className="receivables-view-all-table-wrap receivables-view-all-table-scroll"
 //                                     style={{
 //                                         width: "100%",
-//                                         overflowX: "visible",
-//                                         overflowY: "visible",
-//                                         /* Main View All content handles scrolling so sticky headers/totals remain anchored. */
+//                                         overflowX: "auto",
+//                                         overflowY: "auto",
+//                                         maxHeight: "58vh",
 //                                         minHeight: 0,
 //                                         maxWidth: "100%",
 //                                         position: "relative",
@@ -13810,11 +13837,11 @@
 //                             </div>
 //                         </>) : (
 //                             <div style={{ background: "#ffffff", border: "1px solid #e3e9f2", borderRadius: 9, overflow: "visible", boxShadow: "0 2px 8px rgba(15, 23, 42, 0.025)" }}>
-//                                 <div style={{ padding: "12px 13px 9px", display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 10 }}>
+//                                 <div style={{ padding: "12px 13px 9px", display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 10, flexWrap: "wrap" }}>
 //                                     <div><div style={{ fontSize: 19, fontWeight: 800, color: "#142b6f" }}>Month-on-Month Receivables by Parent Division</div><div style={{ marginTop: 5, fontSize: 11, color: "#64748b", fontWeight: 600 }}><span style={{ fontWeight: 800, color: "#304b91" }}>Reporting Currency:</span> {momMeta.reporting_currency || viewAllCurrency}<span style={{ margin: "0 8px", color: "#b0bacb" }}>|</span><span style={{ fontWeight: 800, color: "#304b91" }}>Year:</span> {momMeta.year || appliedViewFilters?.year || "—"}<span style={{ margin: "0 8px", color: "#b0bacb" }}>|</span><span style={{ fontWeight: 800, color: "#304b91" }}>Aging Basis:</span> {momMeta.aging_basis || appliedViewFilters?.aging_basis || "—"}</div></div>
-//                                     <div style={{ display: "flex", alignItems: "center", gap: 10 }}><div style={{ position: "relative" }}><span style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "#52658d", fontSize: 14 }}>⌕</span><input type="text" value={momSearch} onChange={(e) => setMomSearch(e.target.value)} placeholder="Search Parent Division" style={{ width: 245, height: 34, border: "1px solid #d6dfec", borderRadius: 5, padding: "0 10px 0 29px", outline: "none", fontSize: 10, color: "#334155", boxSizing: "border-box" }} /></div><select value={momPageSize} onChange={(e) => { setMomPageSize(Number(e.target.value)); setMomPage(1); }} style={{ width: 110, height: 34, border: "1px solid #d6dfec", borderRadius: 5, padding: "0 9px", color: "#334b8e", background: "#ffffff", fontSize: 10, fontWeight: 700, outline: "none" }}><option value={10}>10 rows</option><option value={20}>20 rows</option><option value={50}>50 rows</option><option value={100}>100 rows</option></select><div style={{ display: "inline-flex", alignItems: "center", height: 34, border: "1px solid #d6dfec", borderRadius: 5, background: "#f8fafc", overflow: "hidden" }}><button type="button" onClick={() => setViewAllDisplayUnit("AED")} style={{ height: "100%", minWidth: 42, padding: "0 9px", border: "none", borderRight: "1px solid #d6dfec", background: viewAllDisplayUnit === "AED" ? "#172f80" : "transparent", color: viewAllDisplayUnit === "AED" ? "#fff" : "#64748b", fontSize: 10, fontWeight: 800, cursor: "pointer" }}>AED</button><button type="button" onClick={() => setViewAllDisplayUnit("Millions")} style={{ height: "100%", minWidth: 86, padding: "0 9px", border: "none", background: viewAllDisplayUnit === "Millions" ? "#172f80" : "transparent", color: viewAllDisplayUnit === "Millions" ? "#fff" : "#64748b", fontSize: 10, fontWeight: 800, cursor: "pointer" }}>AED Millions</button></div></div>
+//                                     <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}><div style={{ position: "relative" }}><span style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "#52658d", fontSize: 14 }}>⌕</span><input type="text" value={momSearch} onChange={(e) => setMomSearch(e.target.value)} placeholder="Search Parent Division" style={{ width: 245, height: 34, border: "1px solid #d6dfec", borderRadius: 5, padding: "0 10px 0 29px", outline: "none", fontSize: 10, color: "#334155", boxSizing: "border-box" }} /></div><select value={momPageSize} onChange={(e) => { setMomPageSize(Number(e.target.value)); setMomPage(1); }} style={{ width: 110, height: 34, border: "1px solid #d6dfec", borderRadius: 5, padding: "0 9px", color: "#334b8e", background: "#ffffff", fontSize: 10, fontWeight: 700, outline: "none" }}><option value={10}>10 rows</option><option value={20}>20 rows</option><option value={50}>50 rows</option><option value={100}>100 rows</option></select><div style={{ display: "inline-flex", alignItems: "center", height: 34, border: "1px solid #d6dfec", borderRadius: 5, background: "#f8fafc", overflow: "hidden" }}><button type="button" onClick={() => setViewAllDisplayUnit("AED")} style={{ height: "100%", minWidth: 42, padding: "0 9px", border: "none", borderRight: "1px solid #d6dfec", background: viewAllDisplayUnit === "AED" ? "#172f80" : "transparent", color: viewAllDisplayUnit === "AED" ? "#fff" : "#64748b", fontSize: 10, fontWeight: 800, cursor: "pointer" }}>{momMeta.reporting_currency || viewAllCurrency}</button><button type="button" onClick={() => setViewAllDisplayUnit("Millions")} style={{ height: "100%", minWidth: 86, padding: "0 9px", border: "none", background: viewAllDisplayUnit === "Millions" ? "#172f80" : "transparent", color: viewAllDisplayUnit === "Millions" ? "#fff" : "#64748b", fontSize: 10, fontWeight: 800, cursor: "pointer" }}>{momMeta.reporting_currency || viewAllCurrency} Millions</button></div></div>
 //                                 </div>
-//                                 <div className="receivables-view-all-table-wrap receivables-mom-parent-division-table-wrap receivables-parent-division-mom-scroll" style={{ width: "100%", overflowX: "visible", overflowY: "visible", /* Main View All content handles scrolling so sticky headers/totals remain anchored. */ minHeight: 0, position: "relative" }}>
+//                                 <div className="receivables-view-all-table-wrap receivables-mom-parent-division-table-wrap receivables-parent-division-mom-scroll" style={{ width: "100%", overflowX: "auto", overflowY: "auto", maxHeight: "58vh", minHeight: 0, position: "relative" }}>
 //                                     <table
 //                                         className="receivables-parent-division-mom-table"
 //                                         style={{
@@ -14019,9 +14046,6 @@
 //         </div>
 //     );
 // }
-
-
-
 
 
 
@@ -15627,10 +15651,12 @@ function KpiCard({
     const numericValue = Number(value);
     const isNegativeValue =
         Number.isFinite(numericValue) && numericValue < 0;
+    const hasKpiComparisons =
+        targetVariance !== undefined || lastMonthVariance !== undefined;
 
     return (
         <div
-            className="sales-style-kpi"
+            className={`sales-style-kpi${hasKpiComparisons ? "" : " sales-style-kpi-no-comparisons"}`}
             onClick={typeof onClick === "function" ? onClick : undefined}
             style={{
                 background: cardBg || "#ffffff",
@@ -15717,8 +15743,8 @@ function KpiCard({
                 </div>
 
             </div>
-            {(targetVariance !== undefined || lastMonthVariance !== undefined) && (
-                <div style={{
+            {hasKpiComparisons && (
+                <div className="sales-style-kpi-comparisons" style={{
                     marginTop: "auto",
                     width: "100%",
                     borderRadius: 9, background: "rgba(255,255,255,0.76)",
@@ -21257,37 +21283,59 @@ export default function ReceivablesDashboard() {
           box-shadow: none !important;
           transition: transform 0.22s ease, box-shadow 0.22s ease !important;
         }
-        /* Main dashboard KPI cards: reserve a dedicated bottom area for both
-           comparison rows so they never overlap the title/value/date. */
+        /*
+         * Main dashboard KPI cards — match the compact reference layout:
+         * icon at left, title/value beside it, comparison details in a
+         * full-width strip at the bottom. This selector is deliberately
+         * limited to the main dashboard KPI grid.
+         */
         .receivables-sales-ui .receivables-main-kpi-grid .sales-style-kpi {
+          display: grid !important;
+          grid-template-columns: 31px minmax(0, 1fr) !important;
+          grid-template-rows: minmax(0, 1fr) auto !important;
+          column-gap: 8px !important;
+          row-gap: 5px !important;
+          align-items: center !important;
+          justify-content: stretch !important;
           box-sizing: border-box !important;
-          min-height: 124px !important;
-          height: auto !important;
-          padding: 10px 11px !important;
-          flex-direction: column !important;
-          align-items: stretch !important;
-          justify-content: space-between !important;
-          gap: 8px !important;
+          width: 100% !important;
+          min-width: 0 !important;
+          min-height: 99px !important;
+          height: 99px !important;
+          padding: 8px 10px 7px !important;
           overflow: hidden !important;
-          border: 1px solid rgba(255,255,255,0.9) !important;
+          border: 1px solid rgba(255,255,255,0.92) !important;
           border-radius: 15px !important;
           position: relative !important;
         }
         .receivables-sales-ui .receivables-main-kpi-grid .sales-style-kpi > div:first-child {
+          grid-column: 1 !important;
+          grid-row: 1 !important;
           width: 31px !important;
           height: 31px !important;
           min-width: 31px !important;
-          margin-top: 1px !important;
-          font-size: 17px !important;
+          min-height: 31px !important;
+          margin: 0 !important;
+          align-self: center !important;
+          font-size: 16px !important;
         }
         .receivables-sales-ui .receivables-main-kpi-grid .sales-style-kpi > div:nth-child(2) {
-          padding-top: 0 !important;
+          grid-column: 2 !important;
+          grid-row: 1 !important;
+          min-width: 0 !important;
+          width: 100% !important;
+          padding: 0 !important;
           gap: 2px !important;
+          align-self: center !important;
+          justify-content: center !important;
         }
         .receivables-sales-ui .receivables-main-kpi-grid .sales-style-kpi > div:nth-child(2) > span {
           font-size: 0.66rem !important;
-          line-height: 1.15 !important;
+          line-height: 1.12 !important;
           font-weight: 750 !important;
+          white-space: nowrap !important;
+          overflow: hidden !important;
+          text-overflow: ellipsis !important;
         }
         .receivables-sales-ui .receivables-main-kpi-grid .sales-style-kpi > div:nth-child(2) > div:nth-child(2) {
           font-size: 1rem !important;
@@ -21303,23 +21351,49 @@ export default function ReceivablesDashboard() {
           line-height: 1.1 !important;
           margin-top: 0 !important;
         }
-        .receivables-sales-ui .receivables-main-kpi-grid .sales-style-kpi > div:last-child {
-          left: 9px !important;
-          right: 9px !important;
-          bottom: 5px !important;
+        .receivables-sales-ui .receivables-main-kpi-grid .sales-style-kpi > .sales-style-kpi-comparisons {
+          grid-column: 1 / -1 !important;
+          grid-row: 2 !important;
+          position: static !important;
+          width: 100% !important;
+          min-width: 0 !important;
+          margin: 0 !important;
           padding: 4px 7px !important;
-          gap: 3px !important;
+          gap: 2px !important;
           border-radius: 8px !important;
-          background: rgba(255,255,255,0.76) !important;
+          background: rgba(255,255,255,0.78) !important;
+          font-size: 0.58rem !important;
+          line-height: 1.1 !important;
+          box-sizing: border-box !important;
+          align-self: end !important;
+        }
+        .receivables-sales-ui .receivables-main-kpi-grid .sales-style-kpi > .sales-style-kpi-comparisons > div {
+          min-height: 10px !important;
+          gap: 4px !important;
+        }
+        .receivables-sales-ui .receivables-main-kpi-grid .sales-style-kpi > .sales-style-kpi-comparisons strong {
           font-size: 0.58rem !important;
           line-height: 1.1 !important;
         }
-        .receivables-sales-ui .receivables-main-kpi-grid .sales-style-kpi > div:last-child > div {
-          min-height: 11px !important;
+        /* Cards without comparison rows (currently Target DSO) keep the same
+           icon/title/value alignment without inheriting comparison-strip styles. */
+        .receivables-sales-ui .receivables-main-kpi-grid .sales-style-kpi-no-comparisons {
+          grid-template-rows: minmax(0, 1fr) !important;
+          align-items: center !important;
+        }
+        .receivables-sales-ui .receivables-main-kpi-grid .sales-style-kpi-no-comparisons > div:nth-child(2) {
+          grid-row: 1 !important;
+          align-self: center !important;
+          justify-content: center !important;
           gap: 4px !important;
         }
-        .receivables-sales-ui .receivables-main-kpi-grid .sales-style-kpi > div:last-child strong {
-          font-size: 0.58rem !important;
+        .receivables-sales-ui .receivables-main-kpi-grid .sales-style-kpi-no-comparisons > div:nth-child(2) > div:nth-child(2) {
+          width: 100% !important;
+          box-sizing: border-box !important;
+          padding: 5px 7px !important;
+          border-radius: 8px !important;
+          background: rgba(255,255,255,0.78) !important;
+          font-size: 0.95rem !important;
           line-height: 1.1 !important;
         }
         .receivables-sales-ui .sales-style-kpi:hover {
@@ -28073,6 +28147,10 @@ function ReceivablesViewAll({
         </div>
     );
 }
+
+
+
+
 
 
 
